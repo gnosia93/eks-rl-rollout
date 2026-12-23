@@ -1,6 +1,6 @@
-# Post-Training RL 샌드박스 환경의 병목 원인과 해결 방안 (네트워크 · 비네트워크)
+# Post-Training RL 샌드박스 환경의 병목 원인과 해결 방안
 
-Post-training 강화학습(RL) 환경에서 수백~수천 개의 마이크로VM 샌드박스를 동시에 실행할 때 GPU를 놀게(GPU Bubble) 만드는 병목을 **네트워크 영역(Part 1~3)**과 **비네트워크 영역(Part 4~5: 스토리지 I/O · Tail Latency · 노드 내 CPU/메모리 경합 · GPU 내부 파이프라인)**으로 나누어 원인과 해결 방안을 정리한 가이드입니다. 어느 구간이 병목인지 먼저 계측하려면 [GPU 유휴 병목 진단 가이드](gpu-bubble-diagnosis.md)를 참고하세요.
+Post-training 강화학습(RL) 환경에서 수백 ~ 수천 개의 마이크로VM 샌드박스를 동시에 실행할 때 GPU Bubble 을 만드는 병목을 **네트워크 영역(Part 1~3)**과 **비네트워크 영역(Part 4~5: 스토리지 I/O · Tail Latency · 노드 내 CPU/메모리 경합 · GPU 내부 파이프라인)**으로 나누어 원인과 해결 방안을 정리한 가이드입니다. 어느 구간이 병목인지 먼저 계측하려면 [GPU 유휴 병목 진단 가이드](gpu-bubble-diagnosis.md)를 참고하세요.
 
 ---
 
