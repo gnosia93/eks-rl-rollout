@@ -4,20 +4,7 @@
 OpenSandbox의 여러 샌드박스 런타임(runc · runc + 사용자 네임스페이스 · gVisor · Kata-QEMU / Firecracker / Cloud Hypervisor · EC2 Nitro Sandbox)에서
 **GRPO 강화학습 루프를 직접 돌려 구간별 병목(T1 ~ T6)을 측정**하는 실습입니다.
 
-```
-┌─────────────────────────── EKS: rl-sandbox (ap-northeast-2a, Same-AZ) ───────────────────────────┐
-│                                                                                                    │
-│  [gpu] g6e.2xlarge (L40S)          [system] m7i.xlarge x3            [sandbox-cpu] c7i.4xlarge     │
-│  ┌──────────────────────┐          ┌──────────────────────────┐      ┌──────────────────────────┐ │
-│  │ driver pod           │  REST    │ opensandbox-<profile>    │      │ runc-vm/userns/gvisor-vm  │ │
-│  │  - Qwen2.5-Coder-0.5B├─────────►│ server x9 (프로파일별)     │      └──────────────────────────┘ │
-│  │  - GRPO 루프 (T1,T6)  │          │ controller (Pool/Batch)  │      [sandbox-metal] c7i.metal-24xl│
-│  │  - 벤치마크 드라이버    │  execd   └──────────────────────────┘      ┌──────────────────────────┐ │
-│  │                      ├──────────────────────────────────────────► │ runc/gvisor-metal,        │ │
-│  └──────────────────────┘   (Pod IP 직접 통신: T3)                     │ kata-qemu/fc/clh MicroVM  │ │
-│                                                                       └──────────────────────────┘ │
-└────────────────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![](https://github.com/gnosia93/eks-rl-rollout/blob/main/images/rl-sandbox-bench.jpg)
 
 ## 진행 순서
 
