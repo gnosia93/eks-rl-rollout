@@ -2,7 +2,7 @@
 
 이 워크샵은 **하나의 EKS 클러스터에 GPU(트레이너)와 CPU/베어메탈(샌드박스) 노드를 함께 구성**하고,
 OpenSandbox의 여러 샌드박스 런타임(runc · gVisor · Kata-QEMU · Kata-Firecracker · EC2 Nitro Sandbox)에서
-**GRPO 강화학습 루프를 직접 돌려 구간별 병목(T1~T6)을 측정**하는 실습입니다.
+**GRPO 강화학습 루프를 직접 돌려 구간별 병목(T1 ~ T6)을 측정**하는 실습입니다.
 
 ```
 ┌─────────────────────────── EKS: rl-sandbox (ap-northeast-2a, Same-AZ) ───────────────────────────┐
@@ -36,7 +36,7 @@ OpenSandbox의 여러 샌드박스 런타임(runc · gVisor · Kata-QEMU · Kata
 | 99 | [정리(클러스터 삭제)](99-cleanup.md) | `src/99-cleanup.sh` | 15분 |
 
 > 비용 참고 (서울 리전 온디맨드, 대략): g6e.2xlarge ≈ $2.2/h, c5.metal ≈ $4.6/h, c7i.4xlarge ≈ $0.8/h,
-> m7i.xlarge×3 ≈ $0.8/h, Nitro 노드(c7i.4xlarge, 웜 풀이 있을 때만 1~4대) ≈ $0.8/h/대, EKS 컨트롤 플레인 $0.10/h, NAT GW 별도.
-> **전체 약 $9~12/h** — 실습 후 반드시 99단계로 삭제하세요.
+> m7i.xlarge×3 ≈ $0.8/h, Nitro 노드(c7i.4xlarge, 웜 풀이 있을 때만 1 ~ 4대) ≈ $0.8/h/대, EKS 컨트롤 플레인 $0.10/h, NAT GW 별도.
+> **전체 약 $9 ~ 12/h** — 실습 후 반드시 99단계로 삭제하세요.
 
 측정 결과 요약은 저장소 루트의 [benchmark-results.md](../benchmark-results.md)에 있습니다.

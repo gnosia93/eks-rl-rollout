@@ -43,7 +43,7 @@ cd src
 SCRATCH=tmpfs WARM_ONLY=1 TAG=tuned-tmpfs ./04-run-bench.sh runc-vm runc-metal kata-qemu kata-fc nitro
 ```
 
-결과: 동시 64개 스텝 70초 → 3.7~5.1초 ([benchmark-results.md §3](../benchmark-results.md#3-병목-1--동시-실행-시-디스크-io-포화--tmpfs-전후)).
+결과: 동시 64개 스텝 70초 → 3.7 ~ 5.1초 ([benchmark-results.md §3](../benchmark-results.md#3-병목-1--동시-실행-시-디스크-io-포화--tmpfs-전후)).
 
 ## 트러블슈팅
 | 증상 | 원인 / 조치 |

@@ -37,7 +37,7 @@ for g in c5 c6i c7i c8i c6g c7g c8g c9g; do eksctl scale nodegroup --cluster rl-
 
 해석
 - **c9g 가 8개 중 7개 항목에서 최고**, GDScript(인터프리터 단일 스레드)만 c8i 가 근소하게 앞선다.
-- 세대가 오를수록 x86/Arm 모두 꾸준히 빨라진다. c5 → c8i 는 ×1.6~2.1, c5 → c9g 는 ×1.6~2.8.
+- 세대가 오를수록 x86/Arm 모두 꾸준히 빨라진다. c5 → c8i 는 ×1.6 ~ 2.1, c5 → c9g 는 ×1.6 ~ 2.8.
 - **c6g(Graviton2) 는 단일 코어 작업에서 c5 보다도 느리다** — Arm 으로 옮길 때는 Graviton3 이상을 기준으로 잡는다.
 - 8코어 동시 빌드에서 Graviton 이 유리한 이유: Graviton 은 vCPU = 물리 코어(SMT 없음), x86 은 8 vCPU = 4코어×2스레드.
   롤아웃 워커처럼 **vCPU 마다 독립 프로세스를 꽉 채우는 경우** 이 차이가 그대로 처리량 차이가 된다.
