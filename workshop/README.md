@@ -35,8 +35,5 @@ OpenSandbox의 여러 샌드박스 런타임(runc · runc + 사용자 네임스�
 | 9 | (선택) [SOCI 사용/미사용 이미지 기동 비교](09-soci.md) | `src/09-run-soci-bench.sh` | 10분 |
 | 99 | [정리(클러스터 삭제)](99-cleanup.md) | `src/99-cleanup.sh` | 15분 |
 
-> 비용 참고 (서울 리전 온디맨드, 대략): g6e.2xlarge ≈ $2.2/h, c7i.metal-24xl ≈ $4.8/h, c7i.4xlarge ≈ $0.8/h,
-> m7i.xlarge×3 ≈ $0.8/h, Nitro 노드(c7i.4xlarge, 웜 풀이 있을 때만 1 ~ 4대) ≈ $0.8/h/대, EKS 컨트롤 플레인 $0.10/h, NAT GW 별도.
-> **전체 약 $9 ~ 12/h** — 실습 후 반드시 99단계로 삭제하세요.
 
 측정 결과 요약은 저장소 루트의 [benchmark-results.md](../benchmark-results.md)에 있습니다.
