@@ -1,0 +1,103 @@
+# ---------------------------------------------------------------------------
+# EC2 인스턴스 세대별 게임 엔진 로직 성능 비교용 노드 그룹 (Step 7)
+#   - 모두 2xlarge(8 vCPU) 로 크기를 맞춰 세대/아키텍처 차이만 비교한다.
+#   - Intel: c5(Cascade Lake) → c6i(Ice Lake) → c7i(Sapphire Rapids) → c8i(Granite Rapids)
+#   - Graviton: c6g(Graviton2) → c7g(Graviton3) → c8g(Graviton4) → c9g(최신 세대)
+#   - AMD(c6a/c7a/c8a)는 ap-northeast-2a 에서 제공되지 않아 제외
+# 생성: eksctl create nodegroup -f src/infra/gen-nodegroups.yaml
+# 측정 후 노드 수 0 으로: eksctl scale nodegroup --cluster rl-sandbox --name gen-c7i --nodes 0
+# ---------------------------------------------------------------------------
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+metadata:
+  name: rl-sandbox
+  region: ap-northeast-2
+managedNodeGroups:
+  - name: gen-c5
+    instanceType: c5.2xlarge
+    amiFamily: AmazonLinux2023
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 1
+    volumeSize: 80
+    labels: { role: gen-bench, gen: c5 }
+    taints:
+      - { key: gen-bench, value: "true", effect: NoSchedule }
+  - name: gen-c6i
+    instanceType: c6i.2xlarge
+    amiFamily: AmazonLinux2023
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 1
+    volumeSize: 80
+    labels: { role: gen-bench, gen: c6i }
+    taints:
+      - { key: gen-bench, value: "true", effect: NoSchedule }
+  - name: gen-c7i
+    instanceType: c7i.2xlarge
+    amiFamily: AmazonLinux2023
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 1
+    volumeSize: 80
+    labels: { role: gen-bench, gen: c7i }
+    taints:
+      - { key: gen-bench, value: "true", effect: NoSchedule }
+  - name: gen-c8i
+    instanceType: c8i.2xlarge
+    amiFamily: AmazonLinux2023
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 1
+    volumeSize: 80
+    labels: { role: gen-bench, gen: c8i }
+    taints:
+      - { key: gen-bench, value: "true", effect: NoSchedule }
+  - name: gen-c6g
+    instanceType: c6g.2xlarge
+    amiFamily: AmazonLinux2023
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 1
+    volumeSize: 80
+    labels: { role: gen-bench, gen: c6g }
+    taints:
+      - { key: gen-bench, value: "true", effect: NoSchedule }
+  - name: gen-c7g
+    instanceType: c7g.2xlarge
+    amiFamily: AmazonLinux2023
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 1
+    volumeSize: 80
+    labels: { role: gen-bench, gen: c7g }
+    taints:
+      - { key: gen-bench, value: "true", effect: NoSchedule }
+  - name: gen-c8g
+    instanceType: c8g.2xlarge
+    amiFamily: AmazonLinux2023
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 1
+    volumeSize: 80
+    labels: { role: gen-bench, gen: c8g }
+    taints:
+      - { key: gen-bench, value: "true", effect: NoSchedule }
+  - name: gen-c9g
+    instanceType: c9g.2xlarge
+    amiFamily: AmazonLinux2023
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 1
+    volumeSize: 80
+    labels: { role: gen-bench, gen: c9g }
+    taints:
+      - { key: gen-bench, value: "true", effect: NoSchedule }
