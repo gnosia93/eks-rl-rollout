@@ -14,6 +14,8 @@ kubectl -n gvisor-system rollout status ds/gvisor-installer --timeout=10m
 kubectl -n kata-prep rollout status ds/devmapper-setup --timeout=10m
 
 # devmapper 가 containerd 에 등록된 뒤에 kata-deploy 를 설치해야 kata-fc 가 정상 동작한다.
+# kata-deploy 4.x 는 DaemonSet 이 아니라 helm 실행 시점의 노드마다 설치 Job 을 보낸다.
+#   → metal 노드를 새로 추가·교체했다면 이 helm upgrade 를 다시 실행해야 새 노드에 Kata 가 설치된다.
 helm upgrade --install kata-deploy oci://ghcr.io/kata-containers/kata-deploy-charts/kata-deploy \
   --version $KATA_VERSION -n kube-system -f kata-values.yaml --wait --timeout 15m
 kubectl apply -f nitro-nodepool.yaml   # 첫 nitro 파드가 뜰 때 Auto Mode 가 노드를 만든다

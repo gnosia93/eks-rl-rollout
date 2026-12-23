@@ -59,4 +59,16 @@ spec:
                 fi
                 ctr plugins ls | grep devmapper
               '
-              echo READY; sleep infinity
+              echo READY
+              # 노드 합류 직후 kata-deploy 설치 등으로 config.toml 이 다시 쓰이면서 discard_unpacked_layers 가
+              # true 로 돌아간 사례가 있었다 (c7i.metal-24xl 신규 노드). 30초마다 확인해 되돌린다.
+              # 되돌아간 동안 받은 이미지는 원본 레이어가 없으므로: ctr -n k8s.io images rm <이미지> → content rm → containerd 재시작
+              while true; do
+                sleep 30
+                nsenter -t 1 -m -u -i -n -p -- /bin/bash -c '
+                  CFG=/etc/containerd/config.toml
+                  if grep -q "discard_unpacked_layers *= *true" $CFG; then
+                    sed -i "s/discard_unpacked_layers *= *true/discard_unpacked_layers = false/" $CFG
+                    systemctl restart containerd; echo "$(date) discard_unpacked_layers 복구 + containerd 재시작"
+                  fi'
+              done

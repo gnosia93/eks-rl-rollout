@@ -70,7 +70,7 @@ managedNodeGroups:
 
   # 베어메탈 샌드박스 노드: Kata-QEMU / Kata-Firecracker (KVM 필요)
   - name: sandbox-metal
-    instanceType: c5.metal
+    instanceType: c7i.metal-24xl   # c7i.4xlarge(VM)와 같은 Sapphire Rapids — 세대 차이 없이 VM vs 베어메탈·런타임만 비교
     amiFamily: AmazonLinux2023
     availabilityZones: ["ap-northeast-2a"]
     desiredCapacity: 1
