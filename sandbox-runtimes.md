@@ -308,3 +308,55 @@ metadata:
 | Kubernetes SIG Apps `agent-sandbox` | 에이전트 샌드박스용 표준 CRD(Sandbox, 웜 풀). OpenSandbox 도 백엔드로 지원 |
 
 이들은 "어떤 격리 기술로 실행하느냐"가 아니라 "샌드박스를 어떻게 만들고 할당하느냐"를 담당합니다. 런타임 선택(§1~§5, §8.1)과 독립적으로 고를 수 있습니다.
+
+---
+
+## 9. 노드 유형별 배치 — 왜 gVisor·Kata 는 관리형, Nitro 는 Auto Mode 인가
+
+이 저장소는 한 클러스터에서 **관리형 노드 그룹**(gVisor·Kata·runc·GPU)과 **EKS Auto Mode NodePool**(Nitro Sandbox)을 함께 씁니다. 이렇게 나눈 이유는 "할 수 있는가"의 차이입니다.
+
+| | 관리형 노드 그룹 | Auto Mode |
+| :--- | :--- | :--- |
+| **gVisor / Kata** | ✅ 이 저장소 구성 | ❌ **사실상 불가** |
+| **EC2 Nitro Sandbox** | △ 가능하지만 준비 작업이 큼 (직접 시도하지 않음) | ✅ 이 저장소 구성 (기본 내장) |
+
+### 9.1 gVisor·Kata 를 Auto Mode 에 올릴 수 없는 이유
+
+gVisor·Kata 는 **노드 OS 를 직접 고쳐야** 설치됩니다. 이 저장소의 설치 DaemonSet(`src/infra/runtimes/`)이 하는 일:
+
+1. 호스트에 런타임 바이너리 복사 (`runsc`, `containerd-shim-kata-v2`, 게스트 커널 이미지)
+2. `/etc/containerd/config.toml` 에 런타임 핸들러 추가 후 containerd 재시작
+3. (Kata-FC) devmapper thin-pool 생성 + containerd 스냅샷터 설정 변경
+
+Auto Mode 노드는 AWS 가 관리하는 잠긴 Bottlerocket 이라 이것이 막혀 있습니다.
+
+- 루트 파일시스템 읽기 전용 + SELinux 강제 — 이 클러스터에서 Auto Mode 노드의 `/etc/containerd` 는 **읽기조차 Permission denied** 였습니다([soci-benchmark.md](soci-benchmark.md) §2).
+- SSH·SSM 접속, 커스텀 AMI, 사용자 데이터(user data) 사용 불가
+- NodeClass 에 런타임을 추가하는 필드가 없음 (바꿀 수 있는 것은 스토리지·네트워크·보안 그룹 등 정해진 항목뿐)
+
+Kata 는 여기에 `/dev/kvm`(베어메탈)까지 필요합니다. 그래서 gVisor·Kata 는 노드를 자유롭게 구성할 수 있는 **관리형 노드 그룹**(또는 커스텀 AMI 의 자체 관리 노드 / 자체 설치 Karpenter)에 둡니다.
+
+### 9.2 Nitro Sandbox 를 Auto Mode 로 둔 이유
+
+Nitro Sandbox 는 반대로 **AWS 가 노드 이미지에 넣어 둔 기능**입니다.
+
+- 파드에 `runtimeClassName: isolated-sandbox` 만 지정하면 됩니다. 이 RuntimeClass 의 nodeSelector(`eks.amazonaws.com/nitro-sandbox=true`)를 보고 Auto Mode 가 Nitro Sandbox 가 준비된 노드를 띄웁니다.
+- 사용자가 할 일은 NodePool 정의 하나입니다([`src/infra/runtimes/nitro-nodepool.yaml`](src/infra/runtimes/nitro-nodepool.yaml)).
+- 관리형 노드 그룹에서 쓰려면 Nitro Sandbox 구성요소가 들어간 **커스텀 AMI** 와 **Nitro Enclaves 를 켠 launch template** 을 직접 준비해야 합니다(문서 기준, 이 저장소에서는 시도하지 않음). 런타임 비교가 목적이라 가장 간단한 Auto Mode 를 택했습니다.
+
+### 9.3 운영 관점 차이
+
+| 항목 | gVisor·Kata (관리형) | Nitro Sandbox (Auto Mode) |
+| :--- | :--- | :--- |
+| 런타임 설치·업그레이드 | 직접 (DaemonSet·Helm, 버전 고정 필요) | AWS 관리 |
+| 노드 OS 패치 | 직접 (AMI 업데이트, 노드 그룹 롤링) | AWS 관리 (노드 자동 교체) |
+| 세부 튜닝 | 자유 (containerd·커널·스토리지) | NodeClass 항목 범위 안에서만 |
+| 스케일링 | 노드 그룹 크기 조정 / Cluster Autoscaler / 자체 Karpenter | NodePool 로 자동 |
+
+### 9.4 같은 클러스터에서 공존시킬 때 주의점
+
+1. **파드 배치를 라벨·taint 로 고정**합니다. nodeSelector 가 없는 파드는 양쪽 어디로든 갈 수 있고, 관리형 노드가 꽉 차면 Auto Mode 내장 `general-purpose` 풀이 노드를 새로 띄울 수 있습니다. 이 저장소는 모든 파드를 `role` / `sandbox-class` 라벨과 `sandbox=true` taint 로 고정했습니다.
+2. **애드온·DaemonSet 이 갈립니다.** `aws-node`(VPC CNI)·`kube-proxy` DaemonSet 은 `eks.amazonaws.com/compute-type NotIn auto` 로 Auto Mode 노드를 피하고, Auto Mode 노드는 이 기능을 자체 내장합니다. 직접 설치하는 DaemonSet(gVisor 설치기, devmapper 등)도 nodeSelector 로 관리형 노드에만 가게 해야 합니다.
+3. **스토리지·로드밸런서 컨트롤러가 다릅니다.** Auto Mode 의 EBS 프로비저너(`ebs.csi.eks.amazonaws.com`)는 EBS CSI 애드온(`ebs.csi.aws.com`)과 별개라 StorageClass 를 구분해야 하고, 볼륨을 서로 넘겨 쓸 수 없습니다. 로드밸런서도 Auto Mode 내장 컨트롤러와 AWS Load Balancer Controller 를 클래스로 나눕니다.
+4. **Karpenter 를 따로 설치했다면** Auto Mode 와 같은 파드를 동시에 프로비저닝하지 않도록 NodePool 을 분리합니다.
+5. **IAM**: Auto Mode 노드는 별도 노드 역할(이 클러스터는 eksctl 이 만든 `…AutoModeNodeRole…`)을 씁니다. 관리형 노드 그룹 역할에 붙인 정책이 Auto Mode 노드에는 적용되지 않습니다.
