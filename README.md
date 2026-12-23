@@ -80,4 +80,4 @@
 - [샌드박스 종류별 성능 측정 결과](benchmark-results.md)
 - [SOCI 사용/미사용 이미지 기동 비교와 RL 에서의 의미](soci-benchmark.md)
 - [워크샵: 직접 재현하기](workshop/README.md)
-
+- [큐기반 비동기 롤아웃](https://github.com/gnosia93/eks-rl-rollout/blob/main/bottlenecks/async-rollout-architecture.md)
