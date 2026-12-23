@@ -5,18 +5,7 @@
 
 - **핵심 결과 요약: [key-findings.md](key-findings.md)** · 측정 결과: [benchmark-results.md](benchmark-results.md) · 재현 실습: [workshop/](workshop/README.md) · 코드: [src/](src/)
 
-![](images/eks-rl-sandbox-3.jpg)
-
-<details>
-<summary><b>아키텍처 다이어그램(eks-rl-sandbox-3.jpg) 검토 코멘트 — 실측 기준</b></summary>
-
-1. **"< 1s Allocation (warm pool hit)"**: 동시 1개 claim p50 은 0.27 ~ 0.55초로 맞지만, 동시 64개 claim 은 p99 1.8 ~ 3.1초까지 늘어납니다. "동시 요청 수에 따라 수 초"를 함께 적거나 `c=1 기준`으로 표기하는 것을 권장합니다.
-2. **"Graviton recommended (avoids Intel SMT 2 vCPU rounding)"**: 근거(요청 vCPU를 물리 코어 단위로 올림, Intel 에서 1 vCPU 요청 → 2 vCPU)는 맞습니다. 다만 이 저장소의 Nitro 측정은 **c7i.4xlarge(Intel)** 로 했으므로, Graviton 으로 배포할 때는 해당 리전·인스턴스에서 Nitro Sandbox 지원 여부를 먼저 확인하세요.
-3. **Default Throttle 표기**: 기본값(네트워크 100Mbps / 1,500pps, 디스크 50MBps)과 `sandbox.amazonaws.com/*` 어노테이션으로 끌 수 있다는 내용은 맞습니다. 정확한 키는 `ingress-bandwidth`, `egress-bandwidth`, `ingress-packets-per-second`, `egress-packets-per-second`, `overlay-disk-bandwidth`, `overlay-disk-iops` (값 `"disabled"`) 입니다.
-4. **노드당 샌드박스 수**: c7i.4xlarge(16 vCPU) 1대에 2 vCPU 샌드박스가 약 15개 들어갔습니다(밀도 상한은 노드 vCPU × 5 이지만 실제로는 코어 반올림·메모리가 먼저 찹니다). "수백 ~ 수천 개" 규모를 적을 때는 노드 수 기준을 함께 적는 것을 권장합니다.
-5. **Session Reuse (Recommended)**: 실측과 일치합니다. 롤아웃마다 claim/kill 하던 것을 재사용으로 바꾸면 runc 기준 RL 스텝 시간이 37.1초 → 11.5초(-69%)로 줄었습니다.
-
-</details>
+![](images/eks-rl-sandbox-4.jpg)
 
 ## RL 롤아웃 아키텍처 
 
