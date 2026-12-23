@@ -3,9 +3,9 @@
 ![](images/eks-rl-sandbox-2.jpg)
 
 <details open>
-<summary><b>아키텍처 다이어그램 검토 코멘트</b> (기준: <code>images/eks-rl-sandbox-2.jpg</code> 수정본)</summary>
+<summary><b>아키텍처 다이어그램 검토 코멘트</b> (<code>images/eks-rl-sandbox-2.jpg</code>)</summary>
 
-> 현재 위 그림은 예전 버전(`eks-rl-sandbox.jpg`)을 가리키고 있습니다. 수정본 `images/eks-rl-sandbox-2.jpg`가 이전 코멘트(컨트롤 서비스 위치, 실행 결과 반환, Terminate/Replenish 분리, RuntimeClass, 롤아웃 워커·보상 함수·ECR·Karpenter 추가, 괄호, `<50ms` 조건)를 대부분 반영했으므로 이미지 경로를 `-2`로 바꾸는 것을 권장합니다. 아래는 수정본 기준으로 남은 항목입니다.
+> 수정본은 이전 코멘트(컨트롤 서비스 위치, 실행 결과 반환, Terminate/Replenish 분리, RuntimeClass, 롤아웃 워커·보상 함수·ECR·Karpenter 추가, 괄호, `<50ms` 조건)를 대부분 반영했습니다. 아래는 남은 항목입니다.
 
 **수정 필요 (정확성)**
 1. **RL Training Cluster 위치**: GPU 학습 노드가 `Amazon EKS Cluster` 박스 밖에 그려져 있습니다. 제목이 "Single Cluster Architecture"이고 실제 구성도 GPU 노드 그룹이 같은 클러스터 안에 있으므로, EKS 박스 안의 **GPU Node Group**으로 옮겨야 합니다.
