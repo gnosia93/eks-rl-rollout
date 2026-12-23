@@ -47,6 +47,11 @@ spec:
                   dmsetup create $POOL --table "0 $LEN thin-pool $META $DATA 128 32768 1 skip_block_zeroing"
                 fi
                 CFG=/etc/containerd/config.toml
+                # [중요] EKS AL2023 기본값 discard_unpacked_layers=true 는 overlayfs 로 풀고 난 이미지 레이어 원본을
+                # 지운다. 그러면 같은 이미지를 devmapper 로 다시 풀 때 "content digest ... not found" 로 kata-fc 파드가
+                # CreateContainerError 에 빠진다. → false 로 바꿔 원본 레이어를 보존한다.
+                # (이미 이 노드에 받아 둔 이미지는 원본이 없으므로 crictl rmi 후 다시 받아야 한다)
+                sed -i "s/discard_unpacked_layers *= *true/discard_unpacked_layers = false/" $CFG
                 if ! grep -q "snapshotter.v1.devmapper" $CFG; then
                   if grep -q "^version *= *3" $CFG; then Q="'"'"'"; else Q="\""; fi
                   printf "\n[plugins.${Q}io.containerd.snapshotter.v1.devmapper${Q}]\n  pool_name = \"containerd-pool\"\n  root_path = \"/var/lib/containerd/devmapper\"\n  base_image_size = \"10GB\"\n  discard_blocks = true\n" >> $CFG
