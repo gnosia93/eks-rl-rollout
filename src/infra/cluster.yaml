@@ -14,6 +14,15 @@ availabilityZones: ["ap-northeast-2a", "ap-northeast-2b"]   # EKS 컨트롤 플�
 iam:
   withOIDC: true
 
+# EKS Auto Mode: EC2 Nitro Sandboxes(runtimeClassName: isolated-sandbox) 용
+#   - 관리형 노드 그룹에서 쓰려면 Nitro Sandbox 런타임이 들어간 커스텀 AMI + Nitro Enclaves 활성화가 필요하지만,
+#     Auto Mode 는 isolated-sandbox 파드를 만나면 호환 노드를 자동으로 띄운다 (AMI 빌드 불필요).
+#   - 기존 managedNodeGroups 는 그대로 유지된다 (drain 하지 않음).
+#   - 기존 클러스터에 적용: eksctl update auto-mode-config -f src/infra/cluster.yaml
+autoModeConfig:
+  enabled: true
+  nodePools: [general-purpose, system]
+
 addons:
   - name: vpc-cni
   - name: coredns
@@ -27,7 +36,7 @@ managedNodeGroups:
     instanceType: m7i.xlarge
     amiFamily: AmazonLinux2023
     availabilityZones: ["ap-northeast-2a"]
-    desiredCapacity: 2
+    desiredCapacity: 3          # server 7개(프로파일별) + controller + 애드온 → 2대로는 부족
     minSize: 2
     maxSize: 3
     volumeSize: 50

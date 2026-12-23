@@ -16,6 +16,8 @@ fi
 echo "$PROFILES" | while read -r name rc stype nodeclass; do
   [ -z "$name" ] && continue
   rcline=""; secure=""
+  # Nitro Sandbox 는 파드 requests 로 VM 크기를 정하고 requests 이상은 못 쓴다 → requests 를 실제 사용량으로 설정
+  if [ "$rc" = isolated-sandbox ]; then REQ='{ cpu: "1", memory: 512Mi }'; else REQ='{ cpu: 100m, memory: 256Mi }'; fi
   if [ "$rc" != none ]; then
     rcline="runtimeClassName: $rc"
     secure=$'\n'"  [secure_runtime]"$'\n'"  type = \"$stype\""$'\n'"  k8s_runtime_class = \"$rc\""
@@ -94,7 +96,7 @@ $VOL_TMP
             - { name: EXECD, value: /opt/opensandbox/execd }
             - { name: EXECD_ENVS, value: /opt/opensandbox/.env }
           resources:
-            requests: { cpu: 100m, memory: 256Mi }
+            requests: $REQ
             limits: { cpu: "1", memory: 1Gi }
           volumeMounts:
             - { name: opensandbox-bin, mountPath: /opt/opensandbox }

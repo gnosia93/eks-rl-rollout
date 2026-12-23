@@ -1,0 +1,25 @@
+# ---------------------------------------------------------------------------
+# EC2 Nitro Sandboxes 전용 Auto Mode NodePool
+#   - runtimeClassName: isolated-sandbox 파드만 이 노드에 오도록 taint(sandbox=true) 를 건다.
+#     (isolated-sandbox RuntimeClass 의 nodeSelector: eks.amazonaws.com/nitro-sandbox=true 와 함께 동작)
+#   - 비교 공정성: runc-vm / gvisor-vm 과 같은 c7i.4xlarge, 같은 AZ(2a)
+#   - 주의(문서): SMT 인스턴스(Intel)는 core scheduling 으로 샌드박스당 vCPU 가 물리 코어 단위(2 vCPU)로 올림되고
+#     실사용 가능한 연산량이 대략 절반이 된다. Graviton(1 thread/core)은 영향 없음.
+#   - 파드 밀도 상한: 노드 vCPU × 5 (c7i.4xlarge = 80 샌드박스)
+# ---------------------------------------------------------------------------
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata: { name: nitro-sandbox }
+spec:
+  template:
+    metadata:
+      labels: { role: sandbox, sandbox-class: nitro }
+    spec:
+      nodeClassRef: { group: eks.amazonaws.com, kind: NodeClass, name: default }
+      taints: [{ key: sandbox, value: "true", effect: NoSchedule }]
+      requirements:
+        - { key: node.kubernetes.io/instance-type, operator: In, values: [c7i.4xlarge] }
+        - { key: topology.kubernetes.io/zone, operator: In, values: [ap-northeast-2a] }
+        - { key: karpenter.sh/capacity-type, operator: In, values: [on-demand] }
+  limits: { cpu: "64" }   # 72개 × (1 vCPU→2 vCPU 올림, 512Mi+256Mi) → c7i.4xlarge 2~3대
+  disruption: { consolidationPolicy: WhenEmpty, consolidateAfter: 10m }
