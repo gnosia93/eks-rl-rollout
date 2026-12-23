@@ -99,5 +99,6 @@
 - [샌드박스 병목 원인과 해결 방안 (네트워크 · 비네트워크)](bottlenecks/bottleneck-solutions.md)
 - [큐 기반 비동기 롤아웃 아키텍처와 CPU 사이징](bottlenecks/async-rollout-architecture.md)
 - [샌드박스 종류별 성능 측정 결과](benchmark-results.md)
+- [SOCI 사용/미사용 이미지 기동 비교와 RL 에서의 의미](soci-benchmark.md)
 - [워크샵: 직접 재현하기](workshop/README.md)
 
