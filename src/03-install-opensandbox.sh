@@ -20,7 +20,9 @@ KEY=$(kubectl -n opensandbox-system get secret opensandbox-api-key -o jsonpath='
 kubectl create ns rl-bench --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n rl-bench create secret generic opensandbox-api-key --from-literal=api-key=$KEY --dry-run=client -o yaml | kubectl apply -f -
 
-helm upgrade --install osb-base $C/base -n opensandbox-system --wait
+# 네임스페이스는 위에서 직접 만들었으므로 base 차트의 네임스페이스 생성은 끈다 (fast-sandbox 는 사용 안 함)
+helm upgrade --install osb-base $C/base -n opensandbox-system --wait \
+  --set fastSandbox.namespaces.createSystem=false --set fastSandbox.namespaces.create=false
 helm upgrade --install osb-controller $C/controller -n opensandbox-system --wait \
   --set controller.image.repository=opensandbox/controller \
   --set controller.image.tag=release-$OSB_VERSION \
