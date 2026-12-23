@@ -1,14 +1,28 @@
 # eks-rl-sandbox
 
+하나의 Amazon EKS 클러스터에서 **GPU 트레이너(정책 모델)** 와 **CPU 롤아웃 샌드박스(OpenSandbox)** 를 함께 운영할 때,
+샌드박스 런타임(runc · gVisor · Kata-QEMU · Kata-Firecracker · EC2 Nitro Sandbox)별 성능과 RL 스텝 구간별 병목을 실측한 저장소입니다.
+
+- 측정 결과: [benchmark-results.md](benchmark-results.md) · 재현 실습: [workshop/](workshop/README.md) · 코드: [src/](src/)
+
 ![](images/eks-rl-sandbox-3.jpg)
 
+<details>
+<summary><b>아키텍처 다이어그램(eks-rl-sandbox-3.jpg) 검토 코멘트 — 실측 기준</b></summary>
 
+1. **"< 1s Allocation (warm pool hit)"**: 동시 1개 claim p50 은 0.27~0.55초로 맞지만, 동시 64개 claim 은 p99 1.8~3.1초까지 늘어납니다. "동시 요청 수에 따라 수 초"를 함께 적거나 `c=1 기준`으로 표기하는 것을 권장합니다.
+2. **"Graviton recommended (avoids Intel SMT 2 vCPU rounding)"**: 근거(요청 vCPU를 물리 코어 단위로 올림, Intel 에서 1 vCPU 요청 → 2 vCPU)는 맞습니다. 다만 이 저장소의 Nitro 측정은 **c7i.4xlarge(Intel)** 로 했으므로, Graviton 으로 배포할 때는 해당 리전·인스턴스에서 Nitro Sandbox 지원 여부를 먼저 확인하세요.
+3. **Default Throttle 표기**: 기본값(네트워크 100Mbps / 1,500pps, 디스크 50MBps)과 `sandbox.amazonaws.com/*` 어노테이션으로 끌 수 있다는 내용은 맞습니다. 정확한 키는 `ingress-bandwidth`, `egress-bandwidth`, `ingress-packets-per-second`, `egress-packets-per-second`, `overlay-disk-bandwidth`, `overlay-disk-iops` (값 `"disabled"`) 입니다.
+4. **노드당 샌드박스 수**: c7i.4xlarge(16 vCPU) 1대에 2 vCPU 샌드박스가 약 15개 들어갔습니다(밀도 상한은 노드 vCPU × 5 이지만 실제로는 코어 반올림·메모리가 먼저 찹니다). "수백~수천 개" 규모를 적을 때는 노드 수 기준을 함께 적는 것을 권장합니다.
+5. **Session Reuse (Recommended)**: 실측과 일치합니다. 롤아웃마다 claim/kill 하던 것을 재사용으로 바꾸면 runc 기준 RL 스텝 시간이 37.1초 → 11.5초(-69%)로 줄었습니다.
+
+</details>
 
 ## 게임 RL은 무엇이고, GPU 모델과 샌드박스는 각각 무슨 일을 하나?
 
 강화학습(RL)은 **모델이 직접 행동해 보고, 그 결과로 받은 점수(보상)를 기준으로 더 좋은 행동을 하도록 스스로 고쳐 나가는 학습 방식**입니다. 정답 데이터를 보여 주는 지도학습과 달리, "해 보고 → 채점받고 → 고친다"를 수없이 반복합니다.
 
-![](https://github.com/gnosia93/eks-rl-sandbox/blob/main/images/rl-game-loop.jpg)
+![](images/rl-game-loop.jpg)
 
 <details open>
 <summary><b>폐쇄 루프 다이어그램 검토 코멘트</b></summary>
@@ -82,4 +96,7 @@
 - [OpenSandbox 아키텍처 및 EKS · Post-training RL 적용 가이드](opensandbox-eks-rl-guide.md)
 - [GPU 유휴(Bubble) 병목 진단 가이드](bottlenecks/gpu-bubble-diagnosis.md)
 - [샌드박스 병목 원인과 해결 방안 (네트워크 · 비네트워크)](bottlenecks/bottleneck-solutions.md)
+- [큐 기반 비동기 롤아웃 아키텍처와 CPU 사이징](bottlenecks/async-rollout-architecture.md)
+- [샌드박스 종류별 성능 측정 결과](benchmark-results.md)
+- [워크샵: 직접 재현하기](workshop/README.md)
 

@@ -1,6 +1,6 @@
 # Post-Training RL GPU 유휴(Bubble) 병목 진단 가이드
 
-B300 등 고성능 GPU 학습 클러스터가 CPU 샌드박스 롤아웃을 기다리며 유휴 상태(GPU Bubble)에 빠질 때, **병목 구간을 계측·진단하고 웜 풀(Warm Pool) 증설 vs 백엔드(AWS Nitro Sandboxes / Firecracker) 교체 vs 소프트웨어 아키텍처 튜닝** 중 최적의 해법을 결정하기 위한 가이드입니다. 구간별 상세 해결 방안은 [병목 원인과 해결 방안](bottleneck-solutions.md)을 참고하세요.
+B300 등 고성능 GPU 학습 클러스터가 CPU 샌드박스 롤아웃을 기다리며 유휴 상태(GPU Bubble)에 빠질 때, **병목 구간을 계측·진단하고 웜 풀(Warm Pool) 증설 vs 백엔드(AWS Nitro Sandboxes / Firecracker) 교체 vs 소프트웨어 아키텍처 튜닝** 중 최적의 해법을 결정하기 위한 가이드입니다. 구간별 상세 해결 방안은 [병목 원인과 해결 방안](bottleneck-solutions.md), 실측 수치는 [benchmark-results.md](../benchmark-results.md)를 참고하세요.
 
 **결론부터 말씀드리면, 웜 풀(Warm Pool) 크기만 늘린다고 해결되지 않으며, 단순히 백엔드를 EC2/Nitro Sandboxes로 바꾼다고 해결되지도 않습니다.** 웜 풀은 '부팅 대기 시간(Cold Start)'만 없애줄 뿐, 그 이후 단계에서 발생하는 병목은 전혀 다른 곳에 있기 때문입니다.
 
@@ -12,12 +12,15 @@ B300 등 고성능 GPU 학습 클러스터가 CPU 샌드박스 롤아웃을 기�
 
 ### ① 샌드박스 기동 병목 (Cold Start) → *웜 풀로 해결 가능*
 * **현상:** 스텝마다 수백~수천 개 파드를 새로 띄우느라 K8s 스케줄링, 이미지 풀, VM 부팅에 수 초가 걸려 GPU가 대기함.
-* **해결책:** **웜 풀(Warm Pool) 크기 확대**가 정확히 이 구간을 해결합니다. 이미 부팅된 VM을 `<50ms` 만에 집어오므로 기동 병목은 사라집니다.
+* **해결책:** **웜 풀(Warm Pool) 크기 확대**가 정확히 이 구간을 해결합니다. 이미 부팅된 샌드박스를 집어오므로 콜드 생성(실측 1.3~6.9초, 동시 16개 p99 6~20초)이 claim(실측 동시 1개 p50 0.27~0.55초)으로 줄어듭니다.
+* **실측 주의:** OpenSandbox 의 claim 은 API 서버 → `BatchSandbox` CR → 컨트롤러 바인딩 → execd 준비를 거치므로 수십 ms 가 아니라 **수백 ms** 단위입니다. 또한 **풀이 동시 요청 수보다 작으면 고갈되어** 다시 콜드 생성 수준(실측 T2 p99 22초)으로 돌아갑니다. 풀 크기는 동시 롤아웃 수 × 1.2 이상으로 잡고, 재충전 시간(실측 64개 28~47초)도 감안해야 합니다.
 
 ### ② 시뮬레이션/코드 실행 자체의 연산 병목 (CPU Execution Time) → *백엔드 런타임 & CPU 스펙 문제*
-* **현상:** 웜 풀에서 샌드박스를 0.05초 만에 할당받았더라도, 그 안에서 **게임 로직 시뮬레이션이나 언리얼/C++ 컴파일이 5초 동안 돌면 B300 GPU는 5초 내내 놉니다.**
+* **현상:** 웜 풀에서 샌드박스를 즉시 할당받았더라도, 그 안에서 **게임 로직 시뮬레이션이나 언리얼/C++ 컴파일이 5초 동안 돌면 B300 GPU는 5초 내내 놉니다.**
 * **왜 백엔드 고민이 나오는가:**
   * 만약 현재 **Kata Containers를 일반 EC2(가상 머신) 위에서 중첩 가상화(Nested Virtualization)**로 돌리고 있다면, CPU 및 디스크 I/O 성능이 30~50% 이상 급락합니다. 이 경우 **AWS Nitro Sandboxes(1단계 하이퍼바이저 직결)**나 **베어메탈(`.metal`) + Firecracker**로 백엔드를 바꾸면 VM 내부 CPU/I/O 속도가 네이티브 수준으로 회복되어 실행 시간이 크게 단축됩니다.
+  * 단, **베어메탈에서도 VMM 에 따라 차이가 큽니다.** 실측(c5.metal)에서 Kata-QEMU 는 runc 대비 syscall 집약 작업 ×2.21, CPU 연산 ×1.32 로 느렸고, Kata-Firecracker 는 runc 와 거의 같았습니다(×0.82~1.04).
+  * **디스크 I/O 는 런타임보다 스토리지 경로가 결정합니다.** 실측에서 runc·Kata-QEMU 는 샌드박스 쓰기가 노드 루트 EBS(gp3 125MB/s)를 함께 쓰는 바람에 동시 16개부터 포화되어 스텝이 20초(동시 64개 70초)까지 늘었습니다. gVisor(메모리 overlay)·Kata-FC(devmapper)는 같은 작업이 2.5~11초였습니다. 이런 경우 런타임 교체보다 **작업 디렉터리를 메모리(tmpfs)나 로컬 NVMe 로 옮기는 것**이 먼저입니다.
   * 반대로 이미 베어메탈이나 일반 컨테이너(`runc`)를 쓰고 있는데도 실행 자체가 무겁다면, 백엔드를 바꿀 게 아니라 **샌드박스당 할당 CPU 코어 수를 늘리거나(예: `2 vCPU` → `8 vCPU`) 클럭이 높은 최신 CPU 인스턴스(예: `C8g` / `C7i`)로 교체**해야 합니다.
 
 ### ③ 동기식(Synchronous) 학습 루프 구조의 병목 (Tail Latency / Straggler 문제) → *소프트웨어 아키텍처 문제*
@@ -28,7 +31,7 @@ B300 등 고성능 GPU 학습 클러스터가 CPU 샌드박스 롤아웃을 기�
 
 ### ④ 상태 복원 및 네트워크 I/O 병목 (Reset / Checkpoint Overhead)
 * **현상:** 에피소드마다 거대한 게임 맵 데이터를 새로 로딩하거나, 수천 개 샌드박스가 동시에 게이트웨이(ALB/Ingress)로 결과 페이로드를 쏘면서 네트워크/API 서버 병목이 발생합니다.
-* **주의할 점 (Nitro Sandboxes 함정):** 만약 개발자가 백엔드를 **AWS Nitro Sandboxes로 바꾸면 VM 스냅샷·일시정지/재개(Pause/Resume) 기능이 지원되지 않습니다.** 매번 맵을 처음부터 로딩하는 무거운 게임 환경이라면, Nitro Sandboxes로 바꿨을 때 오히려 리셋 시간이 길어져 역효과가 날 수 있습니다. 이 경우엔 **베어메탈 + Firecracker 스냅샷 복원**이 훨씬 빠릅니다. 단, 샌드박스 내부 시뮬레이터 프로세스만 `reset()`해 같은 VM에서 여러 에피소드를 이어 실행하는 **세션 재사용** 패턴이 가능하다면 Nitro Sandboxes에서도 리셋 비용을 크게 줄일 수 있습니다([병목 해결 방안](bottleneck-solutions.md) Part 2-4 참고).
+* **주의할 점 (Nitro Sandboxes 함정):** 만약 개발자가 백엔드를 **AWS Nitro Sandboxes로 바꾸면 VM 스냅샷·일시정지/재개(Pause/Resume) 기능이 지원되지 않습니다.** 매번 맵을 처음부터 로딩하는 무거운 게임 환경이라면, Nitro Sandboxes로 바꿨을 때 오히려 리셋 시간이 길어져 역효과가 날 수 있습니다. 이 경우엔 **베어메탈 + Firecracker 스냅샷 복원**이 훨씬 빠릅니다. 다만 Kubernetes 의 Kata(kata-deploy) 경로나 OpenSandbox 의 Kubernetes 백엔드는 VM 스냅샷 복원을 파드 생성에 쓰는 기능을 제공하지 않으므로, 스냅샷 복원을 쓰려면 Firecracker 를 직접 제어하는 별도 오케스트레이션이 필요합니다. 단, 샌드박스 내부 시뮬레이터 프로세스만 `reset()`해 같은 VM에서 여러 에피소드를 이어 실행하는 **세션 재사용** 패턴이 가능하다면 Nitro Sandboxes에서도 리셋 비용을 크게 줄일 수 있습니다([병목 해결 방안](bottleneck-solutions.md) Part 2-4 참고).
 
 ---
 
@@ -38,8 +41,8 @@ B300 등 고성능 GPU 학습 클러스터가 CPU 샌드박스 롤아웃을 기�
 
 | 병목 구간 | 주요 증상 | 잘못된 대응 (효과 없음) | 올바른 처방 (해결책) |
 | :--- | :--- | :--- | :--- |
-| **① 샌드박스 할당/기동 지연**<br>*(Allocation & Cold Start)* | 샌드박스 할당 요청(`BatchSandbox` 생성) 후 파드 바인딩·부팅까지 수 초 소요 | 샌드박스 내부 CPU 코어 증설 | **웜 풀(Warm Pool) 크기(`poolMin`, `bufferMin`) 확대** 및 Karpenter 노드 오토스케일링 튜닝 |
-| **② 샌드박스 내부 연산 지연**<br>*(CPU / I/O Execution)* | 할당은 `<50ms`에 끝나지만 게임 시뮬레이션·빌드·테스트 자체가 수 초 소요 | 웜 풀 크기만 무작정 늘리기 | **중첩 가상화 제거**(Nitro Sandboxes 또는 `.metal` 전환) + **샌드박스당 vCPU 상향 및 고클럭 인스턴스(C8g/C7i) 적용** |
+| **① 샌드박스 할당/기동 지연**<br>*(Allocation & Cold Start)* | 샌드박스 할당 요청(`BatchSandbox` 생성) 후 파드 바인딩·부팅까지 수 초 소요 (`pool available` 이 0 에 근접) | 샌드박스 내부 CPU 코어 증설 | **웜 풀(Warm Pool) 크기(`poolMin`, `bufferMin`) 확대** 및 Karpenter 노드 오토스케일링 튜닝 |
+| **② 샌드박스 내부 연산 지연**<br>*(CPU / I/O Execution)* | 할당은 1초 안에 끝나지만 게임 시뮬레이션·빌드·테스트 자체가 수 초 소요 | 웜 풀 크기만 무작정 늘리기 | **중첩 가상화 제거**(Nitro Sandboxes 또는 `.metal` 전환) + **샌드박스당 vCPU 상향 및 최신 세대 인스턴스(c8i/c9g 등) 적용** + 작업 디렉터리 tmpfs/NVMe 전환 |
 | **③ 꼬리 지연(Straggler)**<br>*(Tail Latency)* | 99%는 1초 만에 끝나는데 1%의 무한 루프·무거운 맵 때문에 GPU 전체가 대기 | 백엔드 런타임 교체 | **엄격한 실행 타임아웃 설정**, 조기 종료(Early Cutoff), **비동기(Async) RL 파이프라인 전환** |
 | **④ 환경 초기화 및 통신 지연**<br>*(Reset & Network I/O)* | 에피소드마다 대용량 맵 로딩 반복 또는 수천 개 동시 응답 시 게이트웨이 지연 | 단순 웜 풀 증설 | **Firecracker 스냅샷/복원** 활용(베어메탈 환경) 또는 인그레스 게이트웨이 수평 확장·페이로드 경량화 |
 
@@ -61,7 +64,7 @@ RL 트레이너(Python)와 OpenSandbox SDK 호출부에 아래 6개 구간의 �
 
 ### 구간별 1차 병목 판별 기준
 * **`T1` 또는 `T6` 비중이 70% 이상:** 샌드박스 인프라 문제가 아니라 **GPU 추론 길이 편차(CoT Tail) 또는 학습 파이프라인 병목**입니다.
-* **`T2`가 500ms 이상 튐:** **웜 풀(Warm Pool) 고갈(Cold Start)** 또는 **K8s API 서버(`kube-apiserver`) 지연**입니다.
+* **`T2` p99 가 2초 이상 튐:** **웜 풀(Warm Pool) 고갈(Cold Start)** 또는 **K8s API 서버(`kube-apiserver`) 지연**입니다. (실측 정상 범위: 동시 1개 p50 0.3~0.6초, 동시 64개 p99 1.8~3.1초 / 고갈 시 p99 22초)
 * **`T3 + T5` 합산이 전체 롤아웃의 30% 이상:** **네트워크·인그레스 게이트웨이·직렬화 병목**입니다.
 * **`T4`의 평균(P50)이 큼:** **CPU 코어 부족, 중첩 가상화(Nested Virtualization), 또는 디스크/맵 로딩 병목**입니다.
 * **`T4`의 평균(P50)은 짧은데 P99(최대치)만 수십 배 큼:** **Tail Latency(Straggler / 무한 루프) 병목**입니다.
@@ -83,7 +86,7 @@ RL 트레이너(Python)와 OpenSandbox SDK 호출부에 아래 6개 구간의 �
 | 메트릭명 | 측정 대상 | 정상 기준 | 병목 의심 임계치 및 원인 |
 | :--- | :--- | :--- | :--- |
 | **`opensandbox_pool_available_replicas`** | 즉시 할당 가능한 유휴 웜 풀 파드 수 | **항상 > 배치 크기 × 1.2** | **0에 근접:** 웜 풀 크기 부족으로 콜드 스타트(신규 VM 부팅) 발생 중 |
-| **`sandbox_claim_latency_ms` (`T2`)** | 요청 후 샌드박스 바인딩까지 걸린 시간 | **< 50ms** | **> 500ms:** 웜 풀 고갈 또는 `kube-apiserver` 처리 지연 |
+| **`sandbox_claim_latency_ms` (`T2`)** | 요청 후 샌드박스 바인딩까지 걸린 시간 | **p50 < 1s** (OpenSandbox 실측 0.3~0.6s) | **p99 > 2~3s:** 웜 풀 고갈 또는 `kube-apiserver` 처리 지연 |
 | **`apiserver_request_duration_seconds`** | EKS API 서버의 Pod 생성/삭제 응답 시간 | **< 100ms** | **> 1s:** 매 스텝 대량 `create/kill`로 컨트롤 플레인 과부하 (세션 `reset()` 필요) |
 
 ### ③ CPU 노드 및 MicroVM 연산 메트릭 (Prometheus Node Exporter / cAdvisor)
@@ -116,8 +119,8 @@ RL 트레이너(Python)와 OpenSandbox SDK 호출부에 아래 6개 구간의 �
 
 ### [Step 3] 샌드박스당 CPU 스펙 및 컴파일/시뮬레이션 병렬도 점검
 - [ ] **질문:** 샌드박스 1개당 할당된 `vCPU`가 부족해 시뮬레이터나 컴파일러가 스로틀링(Throttling)되고 있나요?
-  - **조치:** 샌드박스 파드 스펙의 `cpu` requests/limits를 상향(예: `2 vCPU` → `4~8 vCPU`)하고, 인스턴스 패밀리를 컴퓨팅 최적화형(예: Graviton `c8g` 또는 Intel `c7i`)으로 변경합니다.
-  - **Nitro Sandboxes 주의점:** x86 인스턴스에서는 SMT(하이퍼스레딩) 코어 스케줄링으로 실질 CPU 활용률이 줄어들 수 있으므로 **Graviton 인스턴스** 사용이 유리합니다.
+  - **조치:** 샌드박스 파드 스펙의 `cpu` requests/limits를 상향(예: `2 vCPU` → `4~8 vCPU`)하고, 인스턴스 패밀리를 최신 컴퓨팅 최적화형으로 변경합니다. 헤드리스 엔진 로직 실측에서 c5 대비 c8i 는 ×1.6~2.1, c9g 는 ×1.6~2.8 빨랐고, c6g(Graviton2)는 단일 코어 작업에서 c5 보다 느렸습니다.
+  - **Nitro Sandboxes 주의점:** VM 크기는 requests 를 **물리 코어 단위로 올림**합니다. x86(SMT) 인스턴스에서는 1 vCPU 를 요청해도 2 vCPU 가 잡혀(실측 `nproc=2`) 노드당 샌드박스 수가 절반이 되므로, vCPU = 물리 코어인 **Graviton 인스턴스**가 밀도 면에서 유리합니다.
 
 ### [Step 4] 스냅샷/상태 복원 필요 여부 점검 (Nitro Sandboxes 도입 전 필수)
 - [ ] **질문:** 게임 맵 로딩이나 초기 환경 세팅이 무거워서 **VM 스냅샷·일시정지/재개(Pause/Resume)** 기능이 필요한가요?
@@ -145,7 +148,8 @@ RL 트레이너(Python)와 OpenSandbox SDK 호출부에 아래 6개 구간의 �
 
 ## 7. 의사결정 요약 가이드
 
-1. **"부팅·할당이 느리다"** → **웜 풀(Warm Pool) 크기 증설**
+1. **"부팅·할당이 느리다"** → **웜 풀(Warm Pool) 크기 증설**, 그래도 남으면 **세션 재사용**(실측 스텝 -69%)
 2. **"일반 EC2에서 Kata를 쓰는데 실행·I/O가 느리다"** → **AWS Nitro Sandboxes로 백엔드 전환**
 3. **"무거운 게임 맵을 매번 로딩하느라 리셋이 느리다"** → **베어메탈(`.metal`) + Firecracker 스냅샷 복원 유지**
-4. **"가끔 튀는 느린 에피소드 때문에 B300 GPU가 논다"** → **비동기(Async) 롤아웃 큐 분리 및 타임아웃 튜닝**
+4. **"가끔 튀는 느린 에피소드 때문에 B300 GPU가 논다"** → **비동기(Async) 롤아웃 큐 분리 및 타임아웃 튜닝** ([비동기 아키텍처](async-rollout-architecture.md))
+5. **"샌드박스를 동시에 많이 띄울수록 실행이 느려진다"** → **노드 공유 자원(루트 디스크·메모리 대역폭) 포화** 확인, 작업 디렉터리 tmpfs/NVMe 전환

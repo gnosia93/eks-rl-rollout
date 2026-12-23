@@ -1,6 +1,6 @@
 # Post-Training RL 샌드박스 환경의 병목 원인과 해결 방안
 
-Post-training 강화학습(RL) 환경에서 수백 ~ 수천 개의 마이크로 VM 샌드박스를 동시에 실행할 때 GPU Bubble 의 원인과 해결 방안을 정리한 가이드입니다. 어느 구간이 병목인지 먼저 계측하려면 [GPU 유휴 병목 진단 가이드](gpu-bubble-diagnosis.md)를 참고하세요.
+Post-training 강화학습(RL) 환경에서 수백 ~ 수천 개의 마이크로 VM 샌드박스를 동시에 실행할 때 GPU Bubble 의 원인과 해결 방안을 정리한 가이드입니다. 어느 구간이 병목인지 먼저 계측하려면 [GPU 유휴 병목 진단 가이드](gpu-bubble-diagnosis.md)를, 이 저장소의 실측 수치는 [benchmark-results.md](../benchmark-results.md)를 참고하세요.
 
 ---
 
@@ -11,7 +11,7 @@ Post-training 강화학습(RL) 환경에서 수백 ~ 수천 개의 마이크로 
 ### 1. 마이크로VM의 가상 네트워크 오버헤드 (`vsock` / `TAP` / `virtio`)
 * **원인:** 일반 컨테이너(`runc`)는 호스트 커널의 네트워크 스택을 그대로 공유하지만, Firecracker나 AWS Nitro Sandboxes는 보안 격리를 위해 게스트 VM과 호스트 OS 사이에 가상 통신 통로(`vsock`, `TAP`, `virtio-net`)를 한 겹 더 둡니다.
 * **영향:** 멀티턴(Multi-turn) 강화학습처럼 액션 1개 전송 → 게임 상태 1프레임 수신 을 초당 수십 번씩 수천 개 VM이 동시에 주고받으면, 가상 인터페이스의 **초당 패킷 처리(PPS) 한계**와 CPU 인터럽트 부하가 급증해 지연(Latency)이 튑니다.
-* **Nitro Sandboxes 제약:** AWS Nitro Sandboxes는 보안 및 노이즈 방지를 위해 샌드박스당 기본 네트워크 대역폭(**100Mbps**)과 패킷 처리량(**1,500 pps**)에 기본 상한이 설정될 수 있어, 데이터 교환이 잦은 시뮬레이터에서는 이 제한이 곧바로 병목이 됩니다.
+* **Nitro Sandboxes 제약:** AWS Nitro Sandboxes는 노이즈 방지를 위해 샌드박스당 **기본값으로** 네트워크 대역폭 **100Mbps**, 패킷 처리량 **1,500 pps**, overlay 디스크 **400Mbps(50MBps)** 와 IOPS 상한이 걸려 있어, 데이터 교환이 잦은 시뮬레이터에서는 이 제한이 곧바로 병목이 됩니다. 해제 방법은 Part 2-3 참고.
 
 ### 2. 스텝 동기화 버스트(Thundering Herd)와 게이트웨이 집중
 * **원인:** RL 학습 스텝이 시작되거나 끝나는 순간, 수천 개의 워커가 동일한 밀리초(ms) 단위로 동시에 요청과 응답을 쏟아냅니다.
@@ -77,8 +77,20 @@ net.core.wmem_max = 16777216
 ### 3. 마이크로VM 네트워크(AWS Nitro Sandboxes / Firecracker) 병목 해소
 
 #### ① Nitro Sandboxes 기본 대역폭·PPS 제한 확인 및 상향
-* **주의점:** AWS Nitro Sandboxes는 보안 및 노이즈 방지를 위해 샌드박스당 기본 네트워크 대역폭(**100Mbps**) 및 패킷 처리량(**1,500 pps**) 상한이 설정될 수 있습니다.
-* **조치:** 멀티턴 게임 RL처럼 초당 수십 회 이상 액션을 주고받는 워크로드에서는 파드 어노테이션 또는 런타임 설정을 통해 대역폭 및 PPS 쿼터를 워크로드 수준에 맞게 상향 조정해야 합니다.
+* **주의점:** AWS Nitro Sandboxes는 샌드박스당 기본 네트워크 대역폭(**100Mbps**), 패킷 처리량(**1,500 pps**), overlay 디스크(**50MBps** + IOPS) 상한이 기본으로 켜져 있습니다.
+* **조치:** 멀티턴 게임 RL처럼 초당 수십 회 이상 액션을 주고받거나 디스크를 많이 쓰는 워크로드에서는 파드(웜 풀 템플릿) 어노테이션으로 항목별 상한을 끕니다. 이 저장소의 `SCRATCH=tmpfs` 튜닝 풀이 이 설정을 씁니다(`src/infra/opensandbox/render.sh`).
+
+```yaml
+metadata:
+  annotations:
+    sandbox.amazonaws.com/ingress-bandwidth: "disabled"
+    sandbox.amazonaws.com/egress-bandwidth: "disabled"
+    sandbox.amazonaws.com/ingress-packets-per-second: "disabled"
+    sandbox.amazonaws.com/egress-packets-per-second: "disabled"
+    sandbox.amazonaws.com/overlay-disk-bandwidth: "disabled"
+    sandbox.amazonaws.com/overlay-disk-iops: "disabled"
+```
+* **밀도 주의:** VM 은 requests 를 물리 코어 단위로 올려 잡습니다(Intel SMT 인스턴스에서 1 vCPU → 2 vCPU). 실측에서 c7i.4xlarge 1대에 샌드박스가 약 15개 들어갔고, 이를 넘는 웜 풀은 Pending 으로 남아 claim 이 `POD_READY_TIMEOUT` 으로 실패했습니다.
 
 #### ② 인스턴스 네트워크 대역폭(ENA) 확보
 * 워커 노드에 100개 이상의 마이크로VM이 집적될 경우 노드 자체의 NIC 대역폭이 포화될 수 있으므로, 최소 **25Gbps~100Gbps급 네트워크 대역폭을 지원하는 ENA(Elastic Network Adapter) 인스턴스**(예: `c8g.16xlarge`, `c7i.16xlarge` 이상)를 선택합니다.
@@ -87,7 +99,8 @@ net.core.wmem_max = 16777216
 
 #### ① 세션 재사용(Session Reuse / In-Place Reset) 패턴 도입
 * **기존 방식:** 1 에피소드 종료 → `sandbox.kill()` (파드 삭제) → 웜 풀에서 새 파드 바인딩 (K8s API 및 네트워크 재연결 부하 유발)
-* **최적화 방식:** 한 번 할당받은 샌드박스를 바로 버리지 않고, **샌드박스 내부 시뮬레이터 프로세스에 `reset()` 명령만 전송해 메모리 상에서 맵/상태를 초기화한 뒤 20~50 에피소드를 연속 실행**합니다. 단일 클러스터 환경에서 `kube-apiserver` 부하와 네트워크 핸드셰이크를 95% 이상 줄여주는 핵심 기법입니다.
+* **최적화 방식:** 한 번 할당받은 샌드박스를 바로 버리지 않고, **샌드박스 내부 시뮬레이터 프로세스에 `reset()` 명령만 전송해 메모리 상에서 맵/상태를 초기화한 뒤 20~50 에피소드를 연속 실행**합니다. 단일 클러스터 환경에서 `kube-apiserver` 부하와 네트워크 핸드셰이크를 크게 줄여주는 핵심 기법입니다.
+* **실측:** 롤아웃마다 claim/kill 하던 것을 재사용으로 바꾸자 runc 기준 보상 대기 26.9초 → 0.69초, GPU 유휴 73% → 6%, RL 스텝 37.1초 → 11.5초(-69%)가 됐습니다. Nitro Sandbox 에서도 VM 스냅샷은 지원하지 않지만 **같은 샌드박스를 계속 쓰는 재사용은 그대로 가능**합니다.
 
 #### ② 페이로드 경량화 및 대용량 로그 우회
 * **바이너리 직렬화:** 매 턴 주고받는 게임 관측 데이터(State)와 액션은 JSON 텍스트 대신 **MessagePack, Protobuf, 또는 압축된 NumPy 바이너리**로 직렬화해 패킷 크기와 직렬화 CPU 시간을 줄입니다.
@@ -100,7 +113,7 @@ net.core.wmem_max = 16777216
 | 병목 원인 | 핵심 해결책 | 적용 난이도 | 기대 효과 |
 | :--- | :--- | :--- | :--- |
 | **클러스터 분리 · 크로스 AZ 지연 & L7 ALB 큐잉** | **CPU/GPU 단일 EKS 클러스터 통합(노드 풀 분리) · Same-AZ 배치** + **Direct Pod IP / Internal NLB** 전환 | 중간 (인프라 설정) | 클러스터 간 프록시 제거, 네트워크 RTT 최소화 및 Cross-AZ 비용 0원 |
-| **K8s API 부하 & TCP 재연결 지연** | **세션 재사용(`reset()`)**으로 파드 수명 주기 연장 (20~50회 연속 실행) | 낮음 (코드 수정) | 단일 클러스터 `kube-apiserver` 부하 및 핸드셰이크 95% 이상 감소 |
+| **K8s API 부하 & TCP 재연결 지연** | **세션 재사용(`reset()`)**으로 파드 수명 주기 연장 (20~50회 연속 실행) | 낮음 (코드 수정) | `kube-apiserver` 부하·핸드셰이크 감소 (실측 RL 스텝 -69%) |
 | **대용량 페이로드 직렬화·전송 지연** | **바이너리 직렬화(MsgPack/Protobuf)** + **대용량 로그 S3 직접 업로드** | 낮음 (코드 수정) | API 응답 지연 및 게이트웨이 대역폭 부하 대폭 축소 |
 | **소켓 고갈 & 패킷 드롭** | 워커/게이트웨이 노드 **`sysctl` 커널 파라미터 튜닝** 및 HTTP/2 Keep-Alive | 중간 (인프라 설정) | 수천 개 동시 버스트 요청 시 TCP 재전송 방지 |
 | **가상 네트워크(vsock/virtio) PPS 한계** | Nitro Sandboxes **대역폭/PPS 쿼터 상향** 및 **25Gbps+ ENA 인스턴스** 채택 | 중간~높음 (런타임 설정) | 고빈도 멀티턴 시뮬레이터의 패킷 스로틀링 제거 |
@@ -117,12 +130,14 @@ net.core.wmem_max = 16777216
 * **영향:** 웜 풀(Warm Pool)이 고갈되어 급하게 새 샌드박스를 띄울 때 이미지 풀과 디스크 로딩에 수십 초가 걸리며 전체 RL 스텝이 멈춥니다.
 * **해결책:**
   * **AMI 사전 베이킹(Pre-baking) & SOCI Lazy Loading:** 자주 쓰는 베이스 이미지를 커스텀 EKS 노드 AMI에 미리 구워두거나, AWS SOCI(Seekable OCI)를 적용해 전체 이미지를 다 받지 않고 필요한 파일만 즉시 로드합니다.
+  * **샌드박스 작업 디렉터리를 노드 루트 디스크에서 분리 (실측된 병목):** runc·Kata-QEMU 샌드박스의 쓰기는 노드 루트 EBS(gp3 기본 125MB/s)를 모든 샌드박스가 나눠 씁니다. 128MB 쓰기 작업을 동시 16개만 돌려도 스텝이 20초(동시 64개 70초)까지 늘었고, 대부분이 디스크 대기였습니다. 작업 디렉터리(`/tmp`)를 `emptyDir: {medium: Memory}` 로 바꾸거나 로컬 NVMe 를 쓰면 해소됩니다(전/후 비교는 [benchmark-results.md](../benchmark-results.md)). gVisor 는 기본 overlay 가 메모리라 처음부터 빨랐습니다(메모리 사용량은 늘어남).
   * **로컬 NVMe 인스턴스 스토어 및 공유 스토리지 활용:** 공용 읽기 전용 게임 맵/에셋은 샌드박스마다 EBS에 중복 복사하지 않고 **읽기 전용 공유 FSx for Lustre / EFS**를 마운트하거나, 고속 로컬 **NVMe 인스턴스 스토어**(`c8gd`, `c7id` 등)를 임시 디스크로 활용합니다.
 
 ### 2. Tail Latency (꼬리 지연 / Straggler 문제)
 
 * **원인:** 1,000개의 병렬 롤아웃 중 990개는 1초 만에 끝나는데, **단 10개가 무한 루프 코드 생성, 게임 물리 엔진 교착, 특정 맵 버그로 30초를 끄는 현상**입니다. (진단 방법은 [GPU 유휴 병목 진단 가이드](gpu-bubble-diagnosis.md) 참고)
 * **영향:** 동기식(Synchronous) RL 학습 루프에서는 가장 늦게 끝나는 1% 때문에 B300 GPU 전체가 29초를 놀게 됩니다. (실무에서 가장 흔히 겪는 숨은 병목입니다.)
+* **실측:** 세션 재사용으로 할당 병목을 없앤 뒤 gVisor 프로파일에서는 일부 스텝의 보상 대기가 실행 타임아웃(10초)에 붙어, 평균 보상 대기 11초·GPU 유휴 53% 가 남았습니다. 할당 병목 다음에는 Straggler 가 바로 드러납니다.
 * **해결책:**
   * **엄격한 실행 타임아웃(Hard TTL) 및 95% 조기 컷오프(Straggler Cancellation):** 전체 배치의 90~95%가 완료되면 나머지 지연 샌드박스는 즉시 강제 종료(`kill`)하고 타임아웃 페널티 보상을 부여합니다.
   * **비동기(Async / Off-policy) 롤아웃 버퍼링:** 롤아웃 워커가 끝나는 대로 리플레이 버퍼(Queue)에 쌓아두고, GPU 트레이너는 버퍼에 배치가 차는 즉시 다음 학습 스텝을 진행하도록 파이프라인을 분리합니다.
@@ -148,7 +163,7 @@ net.core.wmem_max = 16777216
 
 | 구분 | 병목 지점 | 핵심 해결 수단 | 기대 효과 |
 | :--- | :--- | :--- | :--- |
-| **스토리지 I/O** | 대용량 게임/빌드 이미지 Pull 및 맵 로딩 지연 | AMI 사전 베이킹, SOCI Lazy Loading, 로컬 NVMe 스토어 활용 | 노드 확장 및 샌드박스 초기화 시간 수십 초 단축 |
+| **스토리지 I/O** | 대용량 게임/빌드 이미지 Pull 및 맵 로딩 지연, 샌드박스들이 노드 루트 디스크를 공유 | AMI 사전 베이킹, SOCI Lazy Loading, 작업 디렉터리 tmpfs/로컬 NVMe 분리 | 노드 확장 및 샌드박스 초기화 시간 수십 초 단축, 동시 실행 시 I/O 포화 제거 |
 | **실행 편차 (Tail)** | 일부 느린 에피소드(Straggler)가 전체 스텝을 지연 | 95% 조기 컷오프(Early Cutoff) + 비동기 리플레이 버퍼 전환 | 최악의 지연 샘플 대기 시간 제거 (GPU 유휴 최소화) |
 | **CPU·메모리 경합** | 동시 버스트 연산 시 노드 L3 캐시·메모리 대역폭 포화 | 노드 집적률 75% 제한 + Graviton 인스턴스(SMT 간섭 제거) | 동시 실행 시 시뮬레이션 연산 속도 일정하게 유지 |
 | **GPU 파이프라인** | 긴 토큰 생성 편차 및 추론↔학습 모드 전환 오버헤드 | 추론 전용 GPU와 학습 전용 GPU 분리(Actor-Learner 분리) | GPU 내부 연산 파이프라인 중첩으로 B300 가동률 극대화 |
