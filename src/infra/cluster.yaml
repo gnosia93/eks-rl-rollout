@@ -1,0 +1,73 @@
+# eksctl create cluster -f src/infra/cluster.yaml
+# 단일 EKS 클러스터에 GPU(트레이너) + CPU(샌드박스: runc/gVisor) + Metal(샌드박스: Kata-QEMU/Kata-FC) 노드 그룹을 함께 구성
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+metadata:
+  name: rl-sandbox
+  region: ap-northeast-2
+  version: "1.36"
+  tags:
+    project: eks-rl-sandbox
+
+availabilityZones: ["ap-northeast-2a", "ap-northeast-2b"]   # EKS 컨트롤 플레인은 2개 AZ 필요. 노드는 전부 2a(Same-AZ)
+
+iam:
+  withOIDC: true
+
+addons:
+  - name: vpc-cni
+  - name: coredns
+  - name: kube-proxy
+  - name: eks-pod-identity-agent
+  - name: metrics-server
+
+managedNodeGroups:
+  # 시스템/관리 노드: 컨트롤러, 게이트웨이, Prometheus 등
+  - name: system
+    instanceType: m7i.xlarge
+    amiFamily: AmazonLinux2023
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 2
+    minSize: 2
+    maxSize: 3
+    volumeSize: 50
+    labels: { role: system }
+
+  # GPU 노드: 정책 모델(vLLM 롤아웃) + GRPO 트레이너
+  - name: gpu
+    instanceType: g6e.2xlarge
+    amiFamily: AmazonLinux2023
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 1
+    volumeSize: 200
+    labels: { role: gpu }
+    taints:
+      - { key: nvidia.com/gpu, value: "true", effect: NoSchedule }
+
+  # CPU 샌드박스 노드: runc / gVisor(runsc)
+  - name: sandbox-cpu
+    instanceType: c7i.4xlarge
+    amiFamily: AmazonLinux2023
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 2
+    volumeSize: 100
+    labels: { role: sandbox, sandbox-class: cpu }
+    taints:
+      - { key: sandbox, value: "true", effect: NoSchedule }
+
+  # 베어메탈 샌드박스 노드: Kata-QEMU / Kata-Firecracker (KVM 필요)
+  - name: sandbox-metal
+    instanceType: c5.metal
+    amiFamily: AmazonLinux2023
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 1
+    volumeSize: 200
+    labels: { role: sandbox, sandbox-class: metal }
+    taints:
+      - { key: sandbox, value: "true", effect: NoSchedule }
