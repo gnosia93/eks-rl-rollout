@@ -108,7 +108,8 @@ class SandboxRunner:
     async def _create(self) -> Sandbox:
         kw = dict(connection_config=self.cfg, timeout=timedelta(minutes=60), ready_timeout=timedelta(seconds=180),
                   resource={"cpu": "1", "memory": "1Gi"})
-        if self.mode == "warm":
+        # warm: 롤아웃마다 웜 풀에서 claim / reuse: 처음 K 개만 웜 풀에서 claim 해 두고 계속 재사용 / cold: 이미지로 새로 생성
+        if self.mode in ("warm", "reuse"):
             return await Sandbox.create(extensions={"poolRef": self.pool}, **kw)
         return await Sandbox.create(self.image, **kw)
 
