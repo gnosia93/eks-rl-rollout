@@ -10,7 +10,7 @@ NAME               HANDLER
 gvisor             runsc              
 kata-qemu          kata-qemu          
 kata-fc            kata-fc            
-isolated-sandbox   kata               # EKS 1.36 가 제공 (EC2 Nitro Sandbox)
+isolated-sandbox   isolated-sandbox   # EKS 1.36 가 제공 (EC2 Nitro Sandbox)
 ```
 
 ## 런타임별 설치 방식

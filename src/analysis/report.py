@@ -68,6 +68,9 @@ def bench_tables(B, tag):
         return med([r[key].get(stat) for r in g.get((p, m, c), []) if r.get(key)])
 
     profiles = order({r["profile"] for r in B})
+    # 최대 동시성: 기본 64, nitro 는 노드 용량(~60) 때문에 48
+    def hi(p):
+        return 64 if (p, "warm", 64) in g else 48
     out = []
     # 1. 생성 지연
     rows = []
@@ -75,11 +78,11 @@ def bench_tables(B, tag):
         rows.append([DESC.get(p, p),
                      ms(agg(p, "cold", 1, "t_claim", "p50")), ms(agg(p, "cold", 16, "t_claim", "p99")),
                      ms(agg(p, "warm", 1, "t_claim", "p50")), ms(agg(p, "warm", 16, "t_claim", "p99")),
-                     ms(agg(p, "warm", 64, "t_claim", "p99")),
-                     sec(med([r.get("pool_refill_wait") for r in g.get((p, "warm", 64), [])][1:] or [None]))])
+                     ms(agg(p, "warm", hi(p), "t_claim", "p99")),
+                     sec(med([r.get("pool_refill_wait") for r in g.get((p, "warm", hi(p)), [])][1:] or [None]))])
     out.append("#### 1. 샌드박스 생성(할당) 지연 — T2 (ms)\n\n" + table(
-        ["런타임 / 노드", "콜드 c=1 p50", "콜드 c=16 p99", "웜풀 c=1 p50", "웜풀 c=16 p99", "웜풀 c=64 p99",
-         "웜풀 64개 재충전(s)"], rows))
+        ["런타임 / 노드", "콜드 c=1 p50", "콜드 c=16 p99", "웜풀 c=1 p50", "웜풀 c=16 p99", "웜풀 c=64* p99",
+         "웜풀 64개* 재충전(s)"], rows) + "\n\n\\* nitro 는 노드 용량(4노드 × ~15개) 때문에 48")
     # 2. 실행 오버헤드
     base = {w: agg("runc-metal", "warm", 1, f"t_exec_{w}", "p50") for w in ["cpu", "syscall", "io", "reward"]}
     rows = []
@@ -96,16 +99,16 @@ def bench_tables(B, tag):
     # 3. 동시성
     rows = []
     for p in profiles:
-        r64 = g.get((p, "warm", 64), [])
+        r64 = g.get((p, "warm", hi(p)), [])
         rows.append([DESC.get(p, p),
                      sec(med([r["step_wall"] for r in g.get((p, "warm", 1), [])])),
                      sec(med([r["step_wall"] for r in g.get((p, "warm", 16), [])])),
                      sec(med([r["step_wall"] for r in r64])),
-                     ms(agg(p, "warm", 64, "t_exec_reward", "p50")), ms(agg(p, "warm", 64, "t_exec_reward", "p99")),
+                     ms(agg(p, "warm", hi(p), "t_exec_reward", "p50")), ms(agg(p, "warm", hi(p), "t_exec_reward", "p99")),
                      f"{sum(r['n'] - r['ok'] for r in r64)}/{sum(r['n'] for r in r64)}" if r64 else "-"])
     out.append("#### 3. 동시성 확장성 — 웜 풀, 스텝(동시 N개 롤아웃 전체) wall-clock\n\n" + table(
-        ["런타임 / 노드", "c=1 (s)", "c=16 (s)", "c=64 (s)", "c=64 보상검증 p50 (ms)", "c=64 보상검증 p99 (ms)",
-         "c=64 실패"], rows))
+        ["런타임 / 노드", "c=1 (s)", "c=16 (s)", "c=64* (s)", "c=64* 보상검증 p50 (ms)", "c=64* 보상검증 p99 (ms)",
+         "c=64* 실패"], rows) + "\n\n\\* nitro 는 c=48")
     return "\n\n".join(out)
 
 
@@ -263,7 +266,7 @@ def bench_compare(B, a, b):
     def wall(tag, p, c):
         return med([r["step_wall"] for r in B if r.get("tag", "baseline") == tag and r["profile"] == p and r["mode"] == "warm" and r["concurrency"] == c])
     for p in order({r["profile"] for r in B if r.get("tag") == b}):
-        for c in [16, 64]:
+        for c in [16, 48, 64]:
             for label, fa, fb, fmt in [("디스크 I/O 128MB p50", get(a, p, c, "t_exec_io"), get(b, p, c, "t_exec_io"), ms),
                                        ("스텝 wall-clock", wall(a, p, c), wall(b, p, c), sec)]:
                 if fa is None or fb is None:
@@ -289,8 +292,10 @@ def main():
             parts.append(bench_tables(B, t))
         if any(r.get("tag", "baseline") == t for r in R):
             parts.append(rl_table(R, t)[0])
-    if len(tags) > 1 and R:
-        parts.append(compare(R, tags))
+    rtags = [t for t in tags if any(r.get("tag", "baseline") == t for r in R)]
+    for t in rtags:
+        if t not in ("baseline", "async"):
+            parts.append(compare(R, ["baseline", t]))
     btags = sorted({r.get("tag", "baseline") for r in B}, key=lambda t: (t != "baseline", t))
     if len(btags) > 1:
         parts.append(bench_compare(B, btags[0], btags[-1]))

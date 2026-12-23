@@ -4,7 +4,7 @@
 큐 기반 비동기 구조는 **GPU 작업(생성·업데이트)과 CPU 작업(샌드박스 실행·채점)을 큐로 분리해 겹쳐 실행**합니다.
 
 > 실측 코드: [`src/rl/grpo_sandbox.py`](../src/rl/grpo_sandbox.py) (`--staleness`, `--max-inflight`), 실행: [`src/05-run-rl.sh`](../src/05-run-rl.sh)
-> 실측 결과: [benchmark-results.md](../benchmark-results.md#4-동기식-vs-큐-기반-비동기식--gpu-가동률과-cpu-필요량)
+> 실측 결과: [benchmark-results.md](../benchmark-results.md#5-동기식-vs-큐-기반-비동기식--gpu-가동률과-cpu-필요량)
 
 ---
 
@@ -112,4 +112,4 @@ flowchart TB
 
 ## 3. 실측 결과 요약
 
-[benchmark-results.md](../benchmark-results.md#4-동기식-vs-큐-기반-비동기식--gpu-가동률과-cpu-필요량) 의 표를 참고하세요.
+[benchmark-results.md](../benchmark-results.md#5-동기식-vs-큐-기반-비동기식--gpu-가동률과-cpu-필요량) 의 표를 참고하세요.
