@@ -3,22 +3,29 @@
 using System; using System.Collections.Generic; using System.Diagnostics; using System.Numerics;
 record struct Ent(Vector3 Pos, Vector3 Vel, float Hp);
 static class P {
+  // 각 구간을 먼저 1회(소규모) 실행해 JIT 티어링을 끝낸 뒤 측정 → JIT 컴파일 시간이 아니라 실행 성능을 비교
   static void Main() {
+    Logic(2000, 10); AStar(64, new Random(1)); Gc(100_000);
     var sw = Stopwatch.StartNew();
-    var ents = new Ent[20000]; var rnd = new Random(42);
+    Logic(20000, 1500);
+    double logic = sw.Elapsed.TotalSeconds; sw.Restart();
+    var rnd = new Random(42); int found = 0; for (int q = 0; q < 400; q++) found += AStar(256, rnd);
+    double path = sw.Elapsed.TotalSeconds; sw.Restart();
+    long sum = Gc(10_000_000);
+    double gc = sw.Elapsed.TotalSeconds;
+    Console.WriteLine($"RESULT cs_logic_sec={logic:F4} cs_astar_sec={path:F4} cs_gc_sec={gc:F4} found={found} sum={sum}");
+  }
+  static long Gc(int n) { long sum = 0; for (int i = 0; i < n; i++) { var l = new List<int> { i, i + 1, i + 2 }; sum += l[1]; } return sum; }
+  static float Logic(int count, int ticks) {
+    var ents = new Ent[count]; var rnd = new Random(42);
     for (int i = 0; i < ents.Length; i++) ents[i] = new Ent(new(rnd.Next(500), 0, rnd.Next(500)), new(0.1f, 0, 0.05f), 100);
-    for (int tick = 0; tick < 300; tick++)
+    for (int tick = 0; tick < ticks; tick++)
       for (int i = 0; i < ents.Length; i++) {
         var e = ents[i]; var p = e.Pos + e.Vel; if (p.X > 500) p.X -= 500;
         var j = (i * 7 + tick) % ents.Length;
         ents[i] = e with { Pos = p, Hp = Vector3.DistanceSquared(p, ents[j].Pos) < 4 ? e.Hp - 0.5f : e.Hp };
       }
-    double logic = sw.Elapsed.TotalSeconds; sw.Restart();
-    int found = 0; for (int q = 0; q < 200; q++) found += AStar(128, rnd);
-    double path = sw.Elapsed.TotalSeconds; sw.Restart();
-    long sum = 0; for (int i = 0; i < 3_000_000; i++) { var l = new List<int> { i, i + 1, i + 2 }; sum += l[1]; }
-    double gc = sw.Elapsed.TotalSeconds;
-    Console.WriteLine($"RESULT cs_logic_sec={logic:F4} cs_astar_sec={path:F4} cs_gc_sec={gc:F4} found={found} sum={sum}");
+    float hp = 0; foreach (var e in ents) hp += e.Hp; return hp;
   }
   static int AStar(int n, Random rnd) {
     var wall = new bool[n, n]; for (int i = 0; i < n * n / 4; i++) wall[rnd.Next(n), rnd.Next(n)] = true;
