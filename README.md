@@ -3,7 +3,7 @@
 하나의 Amazon EKS 클러스터에서 **GPU 트레이너(정책 모델)** 와 **CPU 롤아웃 샌드박스(OpenSandbox)** 를 함께 운영할 때,
 샌드박스 런타임(runc · runc + 사용자 네임스페이스 · gVisor · Kata-QEMU / Firecracker / Cloud Hypervisor · EC2 Nitro Sandbox)별 성능과 RL 스텝 구간별 병목을 실측한 저장소입니다.
 
-- 측정 결과: [benchmark-results.md](benchmark-results.md) · 재현 실습: [workshop/](workshop/README.md) · 코드: [src/](src/)
+- **핵심 결과 요약: [key-findings.md](key-findings.md)** · 측정 결과: [benchmark-results.md](benchmark-results.md) · 재현 실습: [workshop/](workshop/README.md) · 코드: [src/](src/)
 
 ![](images/eks-rl-sandbox-3.jpg)
 
@@ -93,6 +93,7 @@
 
 ## Guide 
 
+- [**핵심 결과 — 설계 판단에 바로 쓰는 결론**](key-findings.md)
 - [OpenSandbox 아키텍처 및 EKS · Post-training RL 적용 가이드](opensandbox-eks-rl-guide.md)
 - [샌드박스 런타임별 아키텍처 · 장단점 · 제한사항 (runc · userns · gVisor · Kata · Nitro · bubblewrap · 기타)](sandbox-runtimes.md)
 - [GPU 유휴(Bubble) 병목 진단 가이드](bottlenecks/gpu-bubble-diagnosis.md)
