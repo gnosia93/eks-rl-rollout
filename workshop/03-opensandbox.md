@@ -11,13 +11,13 @@ opensandbox-system ns                       opensandbox ns (샌드박스 파드)
 ┌───────────────────────────┐              ┌───────────────────────────┐        ┌──────────────┐
 │ osb-base (CRD)            │              │ Pool: pool-<profile>      │        │ driver (GPU) │
 │ osb-controller            │──reconcile──►│ BatchSandbox: 샌드박스 1개 │◄─execd─│  REST → svc  │
-│ opensandbox-<profile> ×7  │◄─────REST────┼───────────────────────────┼────────│              │
+│ opensandbox-<profile> ×9  │◄─────REST────┼───────────────────────────┼────────│              │
 └───────────────────────────┘              └───────────────────────────┘        └──────────────┘
 ```
 
 - **server 를 프로파일마다 1개** 둔다. `[secure_runtime]`(runtimeClassName) 과 batchsandbox 템플릿(nodeSelector)이 서버 단위 설정이기 때문.
   `infra/profiles.env` 의 표가 프로파일 정의이고, `infra/opensandbox/render.sh` 가 `out/values-<p>.yaml`, `out/pool-<p>.yaml` 을 만든다.
-- **웜 풀(Pool CR)** 은 측정할 때만 띄운다 (4·5단계 스크립트가 apply → 측정 → delete). 7개를 동시에 띄우면 노드가 모자란다.
+- **웜 풀(Pool CR)** 은 측정할 때만 띄운다 (4·5단계 스크립트가 apply → 측정 → delete). 9개를 동시에 띄우면 노드가 모자란다.
   풀 템플릿에도 `runtimeClassName` 을 직접 넣어야 한다 (서버 설정이 풀에는 적용되지 않음).
 - API 키는 클러스터 안에서 `openssl rand` 로 만들어 Secret 으로만 둔다 (저장소에 없음).
 - 드라이버 파드: `pytorch/pytorch:2.7.1-cuda12.6` + `opensandbox==1.3.1`, 코드는 ConfigMap `rl-code`(`./sync-code.sh`)로 마운트, 결과는 GPU 노드 hostPath `/var/lib/rl-results`.
@@ -25,11 +25,13 @@ opensandbox-system ns                       opensandbox ns (샌드박스 파드)
 | 프로파일 | RuntimeClass | 노드 |
 | :--- | :--- | :--- |
 | runc-vm | (없음) | c7i.4xlarge |
+| runc-userns | (없음) + `hostUsers: false` | c7i.4xlarge |
 | gvisor-vm | gvisor | c7i.4xlarge |
-| runc-metal | (없음) | c5.metal |
-| gvisor-metal | gvisor | c5.metal |
-| kata-qemu | kata-qemu | c5.metal |
-| kata-fc | kata-fc | c5.metal |
+| runc-metal | (없음) | c7i.metal-24xl |
+| gvisor-metal | gvisor | c7i.metal-24xl |
+| kata-qemu | kata-qemu | c7i.metal-24xl |
+| kata-fc | kata-fc | c7i.metal-24xl |
+| kata-clh | kata-clh | c7i.metal-24xl |
 | nitro | isolated-sandbox | c7i.4xlarge (Auto Mode) |
 
 ## 스모크 테스트

@@ -4,7 +4,7 @@
 
 ```bash
 cd src
-./04-run-bench.sh                  # 7개 프로파일 전체 (약 60분)
+./04-run-bench.sh                  # 9개 프로파일 전체 (약 80분)
 ./04-run-bench.sh runc-vm kata-fc  # 일부만
 ```
 

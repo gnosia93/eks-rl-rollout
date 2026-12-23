@@ -11,6 +11,7 @@ cd src
 ./05-run-rl.sh runc-vm gvisor-vm nitro                    # 롤아웃마다 웜 풀 claim (baseline)
 MODES=reuse TAG=tuned-reuse ./05-run-rl.sh runc-vm         # 세션 재사용 (튜닝)
 MODES=reuse PIPELINES="0 1" KS="64 32 16 8" TAG=async ./05-run-rl.sh runc-metal   # 동기 vs 비동기, K 스윕
+MODES=reuse JAIL=bwrap TAG=tuned-reuse-bwrap STEPS=5 ./05-run-rl.sh runc-vm   # 세션 재사용 + 롤아웃별 bubblewrap
 ```
 
 | 환경변수 | 기본값 | 의미 |
@@ -20,6 +21,7 @@ MODES=reuse PIPELINES="0 1" KS="64 32 16 8" TAG=async ./05-run-rl.sh runc-metal 
 | `KS` | `64` (nitro 48) | 동시 실행 샌드박스 상한 목록 |
 | `STEPS` | `6` | 학습 스텝 (첫 스텝은 워밍업으로 집계 제외) |
 | `TAG` | `baseline` | 결과 라벨 |
+| `JAIL` | `none` | `bwrap` = 세션 재사용 위에서 롤아웃마다 bubblewrap(새 /tmp, 읽기 전용 rootfs, 네트워크 차단). 샌드박스에 bubblewrap 이 없으면 apt 로 설치 |
 
 ## 구간 정의
 
