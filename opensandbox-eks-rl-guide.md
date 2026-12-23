@@ -57,7 +57,7 @@ OpenSandbox는 Kubernetes 네이티브 실행 백엔드와 Helm 차트, CRD(`Bat
 
 ---
 
-## 4. 게임사(크래프톤) Post-training 강화학습(RL) 활용 및 웜 풀(Warm Pool)
+## 4. 게임사 Post-training 강화학습(RL) 활용 및 웜 풀(Warm Pool)
 
 ### 4.1 Post-training RL(RLVR / Agentic RL)에서의 역할
 최근 LLM Post-training은 실행 기반 검증 보상(RLVR)과 멀티턴 에이전트 RL(GRPO, PPO 등)을 중심으로 발전하고 있으며, OpenSandbox는 모델이 생성한 행동을 **수만 번 병렬 실행해 보상(Reward)을 산출하는 대규모 롤아웃(Rollout) 실행기** 역할을 수행합니다.
