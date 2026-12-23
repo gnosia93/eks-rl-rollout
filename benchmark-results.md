@@ -273,7 +273,17 @@ c9g 가 8개 중 7개 항목에서 최고(GDScript 만 c8i). c6g 는 단일 코�
 
 ## 7.5 이미지 기동 — SOCI 사용/미사용
 
-큰 이미지(pytorch, 압축 3.4GB)의 pull 은 관리형(SOCI 미사용) 59 ~ 62초, Auto Mode(SOCI 동작) 56 ~ 59초로 거의 같았고, 디스크 처리량을 125 → 1000MB/s 로 올리자 35 ~ 38초(-40%)가 됐습니다. 병목은 압축 해제·디스크 쓰기입니다. RL 스텝(웜 풀 claim·세션 재사용)에는 이미지 pull 이 없어 영향이 없습니다. 상세: [soci-benchmark.md](soci-benchmark.md)
+큰 이미지(pytorch, 압축 3.4GB / 해제 6.3GB), 노드 캐시 없이 처음 받을 때의 pull 시간:
+
+| 디스크 | 관리형 · SOCI 끔 | 관리형 · SOCI 병렬 pull (`FastImagePull`) | Auto Mode (Bottlerocket) |
+| :--- | ---: | ---: | ---: |
+| 125MB/s | 59 ~ 62s | **50 ~ 53s (-15%)** | 56 ~ 59s |
+| 1000MB/s | 36 ~ 38s | 37s (0%) | 35 ~ 38s |
+
+> 측정 환경: c7i.4xlarge (Xeon Platinum 8488C, 16 vCPU / 32GiB) 조건별 1대 · 관리형 AL2023 1.36.8-20261220 / containerd 2.3.7 / soci v0.16.1 · Auto Mode Bottlerocket 2026.12.18 / containerd 2.3.8 · 이미지 2개 각 1회
+
+- 디스크를 125 → 1000MB/s 로 올린 것이 가장 큰 개선(-40%)이었습니다. 병렬 pull 은 느린 디스크에서만 -15% 효과가 있었고, 빠른 디스크에서는 레지스트리 다운로드(약 92MB/s)가 한계라 차이가 없었습니다.
+- RL 스텝(웜 풀 claim·세션 재사용)에는 이미지 pull 이 없어 영향이 없습니다. 상세: [soci-benchmark.md](soci-benchmark.md)
 
 ---
 

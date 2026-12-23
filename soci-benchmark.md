@@ -7,8 +7,12 @@
    - 큰 이미지(압축 3.4GB, 해제 6.3GB)는 기본 디스크(125MB/s)에서 Auto Mode(SOCI 동작) 56 ~ 59초, 관리형(SOCI 미사용) 59 ~ 62초였습니다. 차이는 약 5%입니다.
    - 같은 Auto Mode 노드에서 **디스크 처리량만 1000MB/s 로 올리자 35 ~ 38초(-40%)** 가 됐습니다.
    - 즉, 큰 이미지 기동의 병목은 **다운로드가 아니라 디스크에 압축을 푸는 단계**였습니다.
-2. **이번 RL 측정에는 영향이 없습니다.** RL 은 웜 풀에서 이미 떠 있는 샌드박스를 claim 하거나 재사용하므로 스텝 중에 이미지 pull 이 일어나지 않습니다. SOCI 가 영향을 주는 것은 **노드가 새로 뜨거나 웜 풀을 처음 채울 때**뿐입니다.
-3. **Auto Mode 에는 켜고 끄는 설정이 없습니다.**
+2. **SOCI 병렬 pull/unpack (관리형 AL2023, `FastImagePull`) 을 켜고 끈 비교**
+   - 기본 디스크(125MB/s): 큰 이미지 59 ~ 62초 → **50 ~ 53초(-15%)**, 중간 이미지 3.6 ~ 4.7초 → 2.3초. 병렬 압축 해제로 디스크 쓰기를 한계(약 123MB/s)까지 채웠습니다.
+   - 빠른 디스크(1000MB/s): 켜든 끄든 **36 ~ 38초로 같았습니다.** 이때 병목은 레지스트리(Docker Hub) 다운로드(압축 기준 약 92MB/s)입니다.
+   - 정리: **병렬 pull 은 느린 디스크에서 남은 여유를 짜내는 기능이고, 큰 개선은 디스크 처리량 상향에서 나왔습니다.** 디스크를 올린 뒤에는 레지스트리 위치(같은 리전 ECR)가 다음 병목입니다.
+3. **이번 RL 측정에는 영향이 없습니다.** RL 은 웜 풀에서 이미 떠 있는 샌드박스를 claim 하거나 재사용하므로 스텝 중에 이미지 pull 이 일어나지 않습니다. SOCI 가 영향을 주는 것은 **노드가 새로 뜨거나 웜 풀을 처음 채울 때**뿐입니다.
+4. **Auto Mode 에는 켜고 끄는 설정이 없습니다.** (Auto Mode 노드는 Bottlerocket 전용이라 AL2023 을 고를 수도 없습니다)
    - NodeClass API 에 SOCI 필드가 없습니다.
    - 노드(Bottlerocket)에서는 soci-snapshotter 데몬이 돌고 있었습니다.
    - 다만 측정 중 FUSE(지연 로딩) 마운트는 없었고, 기동 직후 전체 파일 읽기 속도도 관리형과 같았습니다. 따라서 이번 공개 이미지(SOCI 인덱스 없음)에는 **지연 로딩이 적용되지 않았습니다.**
@@ -42,14 +46,35 @@ SOCI(Seekable OCI)는 AWS 가 만든 containerd 스냅샷터(`soci-snapshotter`)
 | soci-snapshotter 바이너리 | 있음 (`soci`, `soci-snapshotter-grpc`) | 있음 (`soci-snapshotter-grpc`, `soci-snapshotter`, `soci-gunzip`) |
 | soci-snapshotter 데몬 | 실행 중 (`/run/soci-snapshotter-grpc/…sock`) | 실행 중 (`/run/soci-snapshotter/soci-snapshotter.sock`) |
 | containerd 가 SOCI 를 쓰도록 설정됐는가 | **아니오.** `config.toml` 에 snapshotter·proxy plugin 설정이 없음. SOCI 설정 파일은 주석뿐인 예제 → 기본 overlayfs 사용 | **확인 불가.** 설정 파일이 SELinux 로 막혀 읽을 수 없음 (Auto Mode 는 노드 접근이 제한됨) |
-| 설정 수단 | `nodeadm` NodeConfig(사용자 데이터)로 containerd 설정을 바꿔 켜야 함 | **NodeClass 에 SOCI 관련 필드 없음** → 사용자가 켜고 끌 수 없음, AWS 관리 |
+| 설정 수단 | `nodeadm` NodeConfig 의 `featureGates: FastImagePull: true` 한 줄 (시작 템플릿 사용자 데이터) → 병렬 pull/unpack 켜짐 (확인) | **NodeClass 에 SOCI 관련 필드 없음** → 사용자가 켜고 끌 수 없음, AWS 관리 |
 | 측정 중 FUSE(지연 로딩) 마운트 | 0 | 0 |
 
 정리하면:
 
 - **Auto Mode 에서는 사용자가 할 설정이 없습니다.** AWS 가 노드 이미지에 soci-snapshotter 를 넣어 두었지만, 어떤 방식으로 언제 쓰는지는 관리 영역입니다. 이번 측정에서 관리형과 큰 차이가 없었으므로, 기본 디스크(125MB/s)에서는 켜져 있더라도 효과가 거의 없는 상태입니다.
 - **지연 로딩을 쓰려면** 이미지마다 SOCI 인덱스를 만들어 ECR 에 함께 올려야 합니다(`soci create` / `soci push`). 인덱스가 없는 공개 이미지(Docker Hub, ECR Public)는 지연 로딩되지 않습니다.
-- **관리형 노드 그룹(AL2023)** 은 바이너리만 있고 기본으로는 꺼져 있습니다. 쓰려면 노드 사용자 데이터(nodeadm)로 containerd 의 snapshotter 를 SOCI 로 지정해야 합니다.
+- **관리형 노드 그룹(AL2023)** 은 바이너리만 있고 기본으로는 꺼져 있습니다. 시작 템플릿 사용자 데이터에 아래 NodeConfig 를 넣으면 nodeadm 이 containerd 와 soci-snapshotter 를 함께 설정합니다(EKS 가 덧붙이는 NodeConfig 와 병합됨).
+
+```yaml
+apiVersion: node.eks.aws/v1alpha1
+kind: NodeConfig
+spec:
+  featureGates:
+    FastImagePull: true
+```
+
+  켜진 노드에서 확인한 실제 설정:
+
+  | 항목 | 값 |
+  | :--- | :--- |
+  | containerd | `snapshotter = "soci"`, `[proxy_plugins.soci]` (`/run/soci-snapshotter-grpc/soci-snapshotter-grpc.sock`) |
+  | soci 모드 | `[pull_modes.parallel_pull_unpack] enable = true` (지연 로딩 아님) |
+  | 동시 다운로드 | 이미지당 20개, 청크 16MB (`max_concurrent_downloads_per_image = 20`) |
+  | 동시 압축 해제 | 이미지당 12개 (`max_concurrent_unpacks_per_image = 12`) |
+  | gzip 해제 | `/usr/bin/igzip` (Intel ISA-L 가속) |
+  | 원본 레이어 | `discard_unpacked_layers = true` (풀고 나면 지움) |
+
+  > 주의: Kata-Firecracker 처럼 devmapper 스냅샷터가 필요한 노드에서는 같이 쓸 수 없습니다(스냅샷터가 하나).
 
 ---
 
@@ -62,8 +87,15 @@ SOCI(Seekable OCI)는 AWS 가 만든 containerd 스냅샷터(`soci-snapshotter`)
 | **A** | 관리형 노드 그룹 `sandbox-cpu` (AL2023) | overlayfs (SOCI 미사용 확인) | gp3 100GB · 3000 IOPS · **125MB/s** |
 | **B** | Auto Mode NodePool `nitro-sandbox` (Bottlerocket) | AWS 관리 (soci-snapshotter 동작 중) | 80Gi · 3000 IOPS · **125MB/s** (NodeClass 기본값) |
 | **C** | Auto Mode NodePool `soci-fast` (Bottlerocket) | B 와 같음 | 100Gi · 16000 IOPS · **1000MB/s** (NodeClass `ephemeralStorage`) |
+| **A2** | 관리형 `soci-off-fast` (AL2023) | overlayfs (SOCI 미사용) | gp3 100GB · 16000 IOPS · **1000MB/s** |
+| **D** | 관리형 `soci-pp` (AL2023, `FastImagePull`) | **SOCI 병렬 pull/unpack** | gp3 100GB · 3000 IOPS · **125MB/s** |
+| **E** | 관리형 `soci-pp-fast` (AL2023, `FastImagePull`) | **SOCI 병렬 pull/unpack** | gp3 100GB · 16000 IOPS · **1000MB/s** |
 
-- 세 조건 모두 c7i.4xlarge, ap-northeast-2a, 같은 VPC/NAT.
+> 측정 환경: 모든 조건 c7i.4xlarge (Intel Xeon Platinum 8488C Sapphire Rapids, 16 vCPU / 32GiB) · ap-northeast-2a · 같은 VPC/NAT
+> 관리형: AL2023 (EKS AMI 1.36.8-20261220, 커널 6.18.65), containerd 2.3.7, soci v0.16.1 · Auto Mode: Bottlerocket (EKS Auto, Standard) 2026.12.18, containerd 2.3.8
+> A·D 와 A2·E 는 **같은 OS·같은 디스크에서 SOCI 병렬 pull 만 켜고 끈** 쌍입니다. A2·D·E 는 A·B·C 와 다른 시각에 측정했습니다(레지스트리 속도 편차 가능).
+
+- 여섯 조건 모두 c7i.4xlarge, ap-northeast-2a, 같은 VPC/NAT.
 - 각 노드에서 **처음 받는 이미지**로 측정했습니다(노드 캐시 없음). 이미지는 한 번 받으면 캐시되므로, 같은 크기대에서 태그만 다른 이미지 2개(a/b)로 반복을 대신했습니다.
 - 파드는 일반 runc 파드입니다(샌드박스 런타임과 무관하게 이미지 pull 경로만 비교).
 
@@ -82,20 +114,37 @@ SOCI(Seekable OCI)는 AWS 가 만든 containerd 스냅샷터(`soci-snapshotter`)
 
 ### 3.2 결과
 
-| 크기대 | 이미지 | A. 관리형 (SOCI 미사용) pull | B. Auto Mode 125MB/s pull | C. Auto Mode 1000MB/s pull | C vs A |
-| :--- | :--- | ---: | ---: | ---: | ---: |
-| small | python:3.11-slim | 2.6s | 3.8s | 4.0s | +52% |
-| small | python:3.13-slim | 2.6s | 3.4s | 3.5s | +36% |
-| mid | dotnet/sdk:9.0 | 4.7s | 3.7s | 3.2s | -33% |
-| mid | dotnet/sdk:8.0 | 3.6s | 3.2s | 2.8s | -23% |
-| large | pytorch 2.7.1 cuda | 61.7s | 55.9s | **34.6s** | **-44%** |
-| large | pytorch 2.7.0 cuda | 59.4s | 58.8s | **38.1s** | **-36%** |
+**이미지 pull 시간** (kubelet `Pulled` 이벤트, 노드 캐시 없이 처음 받을 때)
+
+| 크기대 | 이미지 | A. 관리형 · SOCI 끔 · 125 | **D. 관리형 · 병렬 pull · 125** | B. Auto Mode · 125 | A2. 관리형 · SOCI 끔 · 1000 | **E. 관리형 · 병렬 pull · 1000** | C. Auto Mode · 1000 |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| small | python:3.11-slim | 2.6s | 3.7s | 3.8s | 3.3s | 3.7s | 4.0s |
+| small | python:3.13-slim | 2.6s | 3.0s | 3.4s | 2.6s | 3.4s | 3.5s |
+| mid | dotnet/sdk:9.0 | 4.7s | **2.3s** | 3.7s | 4.0s | 2.8s | 3.2s |
+| mid | dotnet/sdk:8.0 | 3.6s | **2.3s** | 3.2s | 3.2s | 2.7s | 2.8s |
+| large | pytorch 2.7.1 cuda | 61.7s | **50.0s** | 55.9s | 36.3s | 37.3s | 34.6s |
+| large | pytorch 2.7.0 cuda | 59.4s | **52.6s** | 58.8s | 37.9s | 37.2s | 38.1s |
+
+> 측정 환경: c7i.4xlarge × 6대(조건별 1대), 125 / 1000 은 루트(임시) 디스크 처리량 MB/s. 크기대마다 태그가 다른 이미지 2개를 각 1회.
+
+**같은 디스크에서 병렬 pull 효과 (큰 이미지)**
+
+| 디스크 | SOCI 끔 | 병렬 pull | 차이 | 실효 쓰기 속도 (해제 후 6.3GB 기준) |
+| :--- | ---: | ---: | ---: | :--- |
+| 125MB/s (A → D) | 59.4 ~ 61.7s | 50.0 ~ 52.6s | **-15%** | 103MB/s → **123MB/s** (디스크 한계 125MB/s 에 붙음) |
+| 1000MB/s (A2 → E) | 36.3 ~ 37.9s | 37.2 ~ 37.3s | 0% | 둘 다 약 170MB/s — 디스크가 아니라 레지스트리 다운로드(압축 3.4GB ÷ 37s ≈ 92MB/s)가 한계 |
 
 | 크기대 | 지표 | A | B | C |
 | :--- | :--- | ---: | ---: | ---: |
 | small | 대표 기동 명령 / 전체 읽기 | 233 ~ 280ms / 114 ~ 126ms | 211 ~ 258ms / 100 ~ 109ms | 285ms / 109ms |
 | mid | 대표 기동 명령 / 전체 읽기 (0.86GB) | 111 ~ 206ms / 563 ~ 576ms | 130 ~ 143ms / 515 ~ 526ms | 106 ~ 181ms / 543 ~ 548ms |
 | large | 대표 기동 명령 / 전체 읽기 (6.3GB) | 1,147 ~ 1,158ms / 4,018 ~ 4,105ms | 1,068 ~ 1,082ms / 3,684 ~ 3,821ms | 1,193 ~ 1,201ms / 3,837 ~ 4,115ms |
+
+| 크기대 | 지표 | A2 (SOCI 끔 · 1000) | D (병렬 pull · 125) | E (병렬 pull · 1000) |
+| :--- | :--- | ---: | ---: | ---: |
+| small | 대표 기동 명령 / 전체 읽기 | 225 ~ 272ms / 110 ~ 124ms | 223 ~ 271ms / 111 ~ 123ms | 260 ~ 320ms / 128 ~ 138ms |
+| mid | 대표 기동 명령 / 전체 읽기 | 150 ~ 195ms / 544 ~ 555ms | 140 ~ 185ms / 560 ~ 563ms | 128 ~ 194ms / 615 ~ 631ms |
+| large | 대표 기동 명령 / 전체 읽기 | 1,093 ~ 1,097ms / 3,872 ~ 3,964ms | 1,114 ~ 1,118ms / 3,912 ~ 4,100ms | 1,387 ~ 1,397ms / 4,387 ~ 4,485ms |
 
 원시 데이터: [`src/results/soci.jsonl`](src/results/soci.jsonl), 재현: [`src/09-run-soci-bench.sh`](src/09-run-soci-bench.sh)
 
@@ -106,8 +155,15 @@ SOCI(Seekable OCI)는 AWS 가 만든 containerd 스냅샷터(`soci-snapshotter`)
    - 기본 디스크(125MB/s)에서 해제 후 6.3GB 를 쓰는 데 걸리는 시간은 최소 50초입니다.
    - 측정한 A 61.7초(실효 103MB/s), B 55.9초(113MB/s)가 모두 이 한계에 붙어 있습니다.
    - 병렬 pull 로 다운로드가 빨라져도 디스크 쓰기는 그대로라 A·B 차이가 5% 정도밖에 나지 않았습니다.
-3. **디스크를 1000MB/s 로 올리면(C) -36 ~ 44%** 로 줄었습니다. 이때 실효 속도는 약 180MB/s 로, 이번에는 디스크가 아니라 다운로드·압축 해제(CPU)가 한계입니다. 여기서 레이어 병렬 다운로드·해제의 효과가 커집니다. **SOCI 병렬 pull 은 빠른 디스크와 함께여야 의미가 있습니다.**
-4. **기동 명령·전체 읽기 시간이 세 조건에서 같습니다.** 이미지를 전부 받은 뒤 시작했다는 뜻으로, 지연 로딩은 일어나지 않았습니다. 지연 로딩이었다면 기동은 빨라지는 대신 `import torch`·전체 읽기가 네트워크 fetch 때문에 크게 느려졌을 것입니다.
+3. **디스크를 1000MB/s 로 올리면(C, A2) -36 ~ 44%** 로 줄었습니다. SOCI 를 끈 관리형(A2)도 같은 36 ~ 38초가 나왔으므로, **이 개선은 디스크 상향만의 효과**입니다.
+4. **SOCI 병렬 pull 자체의 효과 (D·E)**
+   - 125MB/s 디스크(A → D): 큰 이미지 -15%, 중간 이미지 -35 ~ 50%. 기본 pull 은 레이어를 받고 푸는 사이사이 디스크가 쉬는데, 병렬 압축 해제(12개 동시, igzip)로 디스크를 한계까지 채웠습니다.
+   - 1000MB/s 디스크(A2 → E): 차이 없음. 디스크에 여유가 생기자 Docker Hub 다운로드(압축 기준 약 92MB/s)가 한계가 됐고, 동시 다운로드 20개로도 이 속도는 넘지 못했습니다.
+   - 작은 이미지는 병렬 pull 쪽이 0.4 ~ 1.1초 느렸습니다. 받을 데이터가 작으면 soci 프록시 스냅샷터를 한 번 더 거치는 고정 비용이 드러납니다.
+   - E 노드에서 큰 이미지의 `import torch` 와 전체 읽기가 A2 보다 13 ~ 27% 느렸습니다(D 는 차이 없음). 1대씩 측정한 값이라 노드 편차일 수 있습니다.
+   - → **SOCI 병렬 pull 은 "빠른 디스크와 함께여야 의미가 있다"가 아니라, 반대로 느린 디스크에서 남은 여유를 짜내는 기능입니다.** 큰 이미지 기동을 줄이는 1순위는 디스크 처리량 상향이고, 그다음 병목은 레지스트리(같은 리전 ECR + VPC 엔드포인트로 이전)입니다.
+   - 이전 판의 해석("빠른 디스크에서 병렬 pull 효과가 커진다")은 A2·E 측정으로 틀린 것으로 확인되어 고쳤습니다.
+5. **기동 명령·전체 읽기 시간이 조건 간 거의 같습니다.** 이미지를 전부 받은 뒤 시작했다는 뜻으로, 지연 로딩은 일어나지 않았습니다. 지연 로딩이었다면 기동은 빨라지는 대신 `import torch`·전체 읽기가 네트워크 fetch 때문에 크게 느려졌을 것입니다.
 
 ---
 
@@ -118,7 +174,7 @@ SOCI(Seekable OCI)는 AWS 가 만든 containerd 스냅샷터(`soci-snapshotter`)
 | **작은 이미지** (수십 ~ 수백 MB) | pull 시간 대부분이 고정 비용. 줄일 대상이 작음 | python:3.12-slim 샌드박스 이미지 (45MB) |
 | **이미 노드에 캐시된 이미지** | pull 자체가 없음 | 웜 풀·장기 실행 노드. 이번 RL 측정 전부 |
 | **기동할 때 이미지 대부분을 읽는 워크로드** (지연 로딩) | 지연 로딩은 "안 읽는 부분"을 건너뛰어 이득을 봄. 거의 다 읽으면 결국 다 받아야 하고, 랜덤 원격 읽기라 오히려 느려질 수 있음 | `import torch`(수 GB 의 CUDA 라이브러리 로드), 게임 에셋을 처음에 전부 로딩하는 엔진, 전체 빌드 |
-| **디스크가 느린 노드** (병렬 pull) | 다운로드를 병렬로 해도 압축 해제·쓰기에서 막힘 | 위 결과의 A·B (125MB/s): 차이 5% |
+| **디스크가 이미 빠른 노드** (병렬 pull) | 디스크 여유가 생기면 레지스트리 다운로드가 한계 → 병렬 pull 로 더 줄지 않음 | A2 → E (1000MB/s): 차이 0%. 반대로 125MB/s 에서는 -15% |
 | **레이어가 하나뿐인 거대 이미지** | 레이어 단위 병렬화의 여지가 적음 (청크 단위 병렬화가 없다면) | 게임 빌드를 단일 레이어로 굽는 경우 |
 | **SOCI 인덱스가 없는 이미지** (지연 로딩) | 인덱스 없이는 지연 로딩 불가 → 일반 pull | 공개 이미지 전부 (이번 측정) |
 | **SOCI 스냅샷터를 거치지 않는 런타임** | 런타임이 다른 스냅샷터를 씀 | Kata-Firecracker (devmapper 스냅샷터 필수) |
@@ -169,10 +225,10 @@ SOCI(Seekable OCI)는 AWS 가 만든 containerd 스냅샷터(`soci-snapshotter`)
 | 순위 | 방법 | 효과 | 근거 |
 | :--- | :--- | :--- | :--- |
 | 1 | **웜 풀 + 세션 재사용** | 스텝 중 pull·생성 자체를 없앰 | 실측 RL 스텝 -69% |
-| 2 | 노드 **임시 스토리지 처리량 상향** (Auto Mode: NodeClass `ephemeralStorage.throughput`, 관리형: gp3 throughput) | 큰 이미지 pull -36 ~ 44%, 샌드박스 디스크 I/O 포화 완화 | 위 결과 C, [benchmark-results.md §3](benchmark-results.md#3-병목-1--동시-실행-시-디스크-io-포화--tmpfs-전후) |
+| 2 | 노드 **임시 스토리지 처리량 상향** + 같은 리전 ECR (Auto Mode: NodeClass `ephemeralStorage.throughput`, 관리형: gp3 throughput) | 큰 이미지 pull -36 ~ 44%, 샌드박스 디스크 I/O 포화 완화 | 위 결과 C, [benchmark-results.md §3](benchmark-results.md#3-병목-1--동시-실행-시-디스크-io-포화--tmpfs-전후) |
 | 3 | 이미지 슬림화·레이어 분할 (공통 베이스 + 자주 안 바뀌는 에셋 레이어 분리) | 받는 양 자체를 줄이고 캐시 재사용 | — |
 | 4 | 노드 이미지 사전 캐시 (커스텀 AMI·데이터 볼륨 스냅샷, Bottlerocket 데이터 볼륨 스냅샷) | 노드 기동 직후 pull 없음 | 관리형 노드 그룹에서 가능. Auto Mode 는 AMI 커스터마이즈 불가 |
-| 5 | SOCI 병렬 pull (빠른 디스크와 함께) | 레이어 병렬 다운로드·해제 | 빠른 디스크가 전제 |
+| 5 | SOCI 병렬 pull (관리형 AL2023: `FastImagePull`) | 디스크가 느릴 때 큰 이미지 -15%, 중간 이미지 -35 ~ 50% | 위 결과 A → D. 디스크를 이미 올렸다면 효과 없음(A2 → E). devmapper 노드(Kata-FC)와는 같이 못 씀 |
 | 6 | SOCI 지연 로딩 (인덱스 생성) | 콜드 시작만 빨라짐, 실행 중 지연 증가 | 웜 풀 RL 에는 비권장 |
 
 ---
@@ -184,6 +240,11 @@ cd src
 ./09-run-soci-bench.sh            # A(cpu) · B(nitro) · C(soci-fast) 동시 측정, 약 5분
 # C 조건용 NodeClass/NodePool(soci-fast)을 만든다. 빈 노드는 5분 뒤 자동 정리됨.
 # 이미지가 캐시된 노드에서는 다시 잴 수 없다: 다시 재려면 새 노드에서 실행하세요.
+
+# A2 · D · E (관리형 AL2023, SOCI 병렬 pull 켬/끔 × 디스크) — 노드 그룹 3개 생성 → 측정 → 삭제 (약 15분)
+./soci-bench/managed-nodegroups.sh up
+python3 soci-bench/run.py soci-off-fast soci-pp soci-pp-fast
+./soci-bench/managed-nodegroups.sh down
 ```
 
 > 측정 한계: 크기대마다 이미지 2개(노드 1대당 1회씩)라 표본이 작습니다. 레지스트리(Docker Hub / MCR / ECR Public) 쪽 속도 편차가 섞여 있고, B·C 의 스냅샷터 설정은 노드에서 읽을 수 없어 "SOCI 가 실제로 어떤 방식으로 동작했는가"는 결과(FUSE 마운트 없음, 실행 시간 동일)로만 추정했습니다.

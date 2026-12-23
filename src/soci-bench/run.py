@@ -32,7 +32,10 @@ IMAGES = [
 ]
 DESC = {"cpu": "A. 관리형 노드 그룹 (AL2023, SOCI 없음, gp3 125MB/s)",
         "nitro": "B. Auto Mode (Bottlerocket, SOCI, 125MB/s)",
-        "soci-fast": "C. Auto Mode (Bottlerocket, SOCI, 1000MB/s)"}
+        "soci-fast": "C. Auto Mode (Bottlerocket, SOCI, 1000MB/s)",
+        "soci-off-fast": "A2. 관리형 (AL2023, SOCI 없음, gp3 1000MB/s)",
+        "soci-pp": "D. 관리형 (AL2023, SOCI 병렬 pull/unpack, gp3 125MB/s)",
+        "soci-pp-fast": "E. 관리형 (AL2023, SOCI 병렬 pull/unpack, gp3 1000MB/s)"}
 LOCK = threading.Lock()
 
 
