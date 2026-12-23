@@ -2,7 +2,17 @@
 # 프로파일별 OpenSandbox server Helm values 및 Pool CR 렌더링 → src/infra/opensandbox/out/
 set -euo pipefail
 cd "$(dirname "$0")"; source ../profiles.env
-OUT=out; mkdir -p $OUT
+# SCRATCH=tmpfs : 샌드박스 /tmp 를 메모리 기반 tmpfs(emptyDir medium=Memory)로 마운트 (튜닝 실험용)
+#                 기본(disk)은 노드 루트 EBS(gp3 125MB/s) 를 모든 샌드박스가 나눠 쓴다 → 동시 I/O 병목
+SCRATCH=${SCRATCH:-disk}
+OUT=${OUT:-out}; [ "$SCRATCH" = tmpfs ] && OUT=${OUT/#out/out-tmpfs}; mkdir -p $OUT
+if [ "$SCRATCH" = tmpfs ]; then
+  VOL_TMP='        - { name: scratch, emptyDir: { medium: Memory, sizeLimit: 512Mi } }'
+  MNT_TMP='            - { name: scratch, mountPath: /tmp }'
+  TPL_VOL=$'          volumes:\n            - { name: scratch, emptyDir: { medium: Memory, sizeLimit: 512Mi } }'
+else
+  VOL_TMP=''; MNT_TMP=''; TPL_VOL=''
+fi
 echo "$PROFILES" | while read -r name rc stype nodeclass; do
   [ -z "$name" ] && continue
   rcline=""; secure=""
@@ -66,6 +76,7 @@ spec:
         - { key: sandbox, operator: Equal, value: "true", effect: NoSchedule }
       volumes:
         - { name: opensandbox-bin, emptyDir: {} }
+$VOL_TMP
       initContainers:
         - name: task-executor-installer
           image: opensandbox/task-executor:release-$OSB_VERSION
@@ -85,7 +96,9 @@ spec:
           resources:
             requests: { cpu: 100m, memory: 256Mi }
             limits: { cpu: "1", memory: 1Gi }
-          volumeMounts: [{ name: opensandbox-bin, mountPath: /opt/opensandbox }]
+          volumeMounts:
+            - { name: opensandbox-bin, mountPath: /opt/opensandbox }
+$MNT_TMP
 P
 done
 ls $OUT

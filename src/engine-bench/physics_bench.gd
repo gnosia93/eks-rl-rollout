@@ -3,6 +3,8 @@
 #   --fixed-fps 60 : 실제 시간과 무관하게 매 프레임을 1/60초로 간주하고 "최대한 빠르게" 진행
 #                    → 걸린 wall-clock = 순수 CPU 연산 시간 (렌더링 없음)
 # 측정 1) 물리: 강체 N개가 바닥으로 떨어져 쌓이는 씬을 F 프레임 시뮬레이션 (Jolt/Godot Physics)
+# [주의] --script 모드에서는 프로젝트 없이 SceneTree 만 뜨기 때문에 물리 서버가 자동 활성화되지 않는다.
+#        PhysicsServer3D.set_active(true) 를 호출하지 않으면 강체가 전혀 움직이지 않아 "너무 빠른" 가짜 결과가 나온다.
 # 측정 2) 스크립트 로직: 엔티티 M개의 위치·체력·타깃 갱신 루프 (게임플레이 틱의 대리 지표)
 extends SceneTree
 
@@ -12,6 +14,8 @@ var frame := 0
 var t0 := 0
 
 func _initialize():
+	PhysicsServer3D.set_active(true)
+	physics_frame.connect(_on_physics_frame)
 	var args := OS.get_cmdline_user_args()
 	if args.size() >= 2:
 		bodies = int(args[0]); frames = int(args[1])
@@ -31,16 +35,19 @@ func _initialize():
 		b.add_child(cs)
 		b.position = Vector3(rng.randf_range(-15, 15), 2 + i * 0.05, rng.randf_range(-15, 15))
 		root3d.add_child(b)
+		last_body = b
 	t0 = Time.get_ticks_usec()
 
-func _physics_process(_delta):
+var last_body: RigidBody3D
+
+func _on_physics_frame():
 	frame += 1
 	if frame == frames:
 		var phys := (Time.get_ticks_usec() - t0) / 1e6
 		var logic := _logic_bench()
-		print("RESULT physics_sec=%.4f logic_sec=%.4f bodies=%d frames=%d physics_fps=%.1f" % [phys, logic, bodies, frames, frames / phys])
+		# 검증용: 마지막 강체가 실제로 떨어졌는지(y 감소) 함께 출력
+		print("RESULT physics_sec=%.4f logic_sec=%.4f bodies=%d frames=%d physics_fps=%.1f last_y=%.2f" % [phys, logic, bodies, frames, frames / phys, last_body.global_position.y])
 		quit()
-	return false
 
 func _logic_bench() -> float:
 	# 게임플레이 틱 대리 지표: 엔티티 5,000개 × 300틱 (이동, 거리 판정, 체력 갱신)
