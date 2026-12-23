@@ -231,7 +231,24 @@ gVisor(메모리 overlay)·Kata-FC(devmapper)는 처음부터 빨랐고, Nitro �
 
 ## 6. GPU 샌드박스 — runc vs gVisor nvproxy
 
-(측정 예정 — `src/08-run-gpu-sandbox.sh`. Nitro Sandbox 는 GPU 미지원)
+g6e.2xlarge (L40S 1장, 드라이버 580.196.11), 같은 파드 스펙에서 `runtimeClassName` 만 바꿔 3회 중앙값. 상세: [workshop/08-gpu-sandbox.md](workshop/08-gpu-sandbox.md)
+
+| 항목 | runc (nvidia-container-runtime) | gVisor nvproxy | 차이 |
+| :--- | ---: | ---: | ---: |
+| 파드 생성 → 컨테이너 시작 | 1s | 1s | 0 |
+| `import torch` + 첫 CUDA 컨텍스트 | 1.37s | 2.18s | **+59%** |
+| 첫 CUDA 컨텍스트 생성만 | 0.216s | 0.269s | +25% |
+| 작은 커널 launch+sync 왕복 | 13.5µs | 14.4µs | +6% |
+| bf16 8192² matmul | 210 TFLOPS | 210 TFLOPS | 0 |
+| H2D / D2H (pinned 1GiB) | 13.47 / 13.22 GB/s | 13.47 / 13.22 GB/s | 0 |
+| Qwen2.5-0.5B 생성 (배치 1) | 19.7 ms/tok | 20.1 ms/tok | +2.5% |
+
+해석
+- **GPU 연산·복사 대역폭은 차이 0** — 커널 실행과 DMA 는 GPU 가 직접 하므로 gVisor 를 거치지 않는다.
+- 비용은 **프로세스 기동 구간**에 몰린다. `import torch` 는 수천 개 파일을 여는 작업이라 gVisor 파일시스템(gofer) 경로에서 +0.8s, CUDA 컨텍스트 생성은 nvproxy 의 ioctl 검사로 +50ms.
+- 작은 커널을 촘촘히 부르는 추론도 +2.5% 수준 → **장시간 상주하는 GPU 워커(리워드 모델, 생성 서버)는 gVisor 로 격리해도 손해가 거의 없다.** 짧게 자주 뜨는 GPU 작업이라면 기동 +0.8s 가 누적된다.
+- 주의: runc shim(`BinaryName`)에 runsc 를 끼우는 방식은 종료 코드·stdout 이 유실돼 파드가 Running 에 멈춘다. **`io.containerd.runsc.v1` shim + `nvproxy`/`nvproxy-docker`** 로 등록해야 한다 (`src/infra/runtimes/gvisor-gpu.yaml`).
+- Nitro Sandbox 는 GPU 를 지원하지 않는다. VM 격리 + GPU 는 Kata + VFIO 패스스루가 필요하다(이번 범위 밖).
 
 ---
 
