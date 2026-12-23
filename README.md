@@ -5,7 +5,8 @@
 <details open>
 <summary><b>아키텍처 다이어그램 검토 코멘트</b> (<code>images/eks-rl-sandbox-2.jpg</code>)</summary>
 
-> 수정본은 이전 코멘트(컨트롤 서비스 위치, 실행 결과 반환, Terminate/Replenish 분리, RuntimeClass, 롤아웃 워커·보상 함수·ECR·Karpenter 추가, 괄호, `<50ms` 조건)를 대부분 반영했습니다. 아래는 남은 항목입니다.
+> **아래 항목은 모두 위 그림(`eks-rl-sandbox-2.jpg`) 기준입니다.** 이전 버전에 대한 코멘트 중 이 그림에서 이미 고쳐진 것(컨트롤 서비스 위치, 실행 결과 반환 라벨, Terminate/Replenish 분리, RuntimeClass 표기, 롤아웃 워커·보상 함수·ECR·Karpenter 추가, 괄호, `<50ms` 조건)은 제외했습니다.
+> - 아직 남아 있는 항목: 4, 5, 11, 12 · 이 그림에서 새로 보이는 항목: 1, 2, 3, 6 · 실측 결과로 보완을 권장하는 항목: 7, 8, 9, 10
 
 **수정 필요 (정확성)**
 1. **RL Training Cluster 위치**: GPU 학습 노드가 `Amazon EKS Cluster` 박스 밖에 그려져 있습니다. 제목이 "Single Cluster Architecture"이고 실제 구성도 GPU 노드 그룹이 같은 클러스터 안에 있으므로, EKS 박스 안의 **GPU Node Group**으로 옮겨야 합니다.
