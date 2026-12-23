@@ -1,5 +1,7 @@
 # eks-rl-rollout
 
+> Benchmarks of RL rollout sandboxes on Amazon EKS with OpenSandbox: runc, user namespaces, gVisor, Kata (QEMU/Firecracker/Cloud Hypervisor), and EC2 Nitro Sandbox. Measures GPU idle bottlenecks and fixes them with session reuse, tmpfs, and async rollouts.
+
 하나의 Amazon EKS 클러스터에서 **GPU 트레이너(정책 모델)** 와 **CPU 롤아웃 샌드박스(OpenSandbox)** 를 함께 운영할 때,
 샌드박스 런타임(runc · runc + 사용자 네임스페이스 · gVisor · Kata-QEMU / Firecracker / Cloud Hypervisor · EC2 Nitro Sandbox)별 성능과 RL 스텝 구간별 병목을 실측한 저장소입니다.
 
