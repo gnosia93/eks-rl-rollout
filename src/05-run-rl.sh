@@ -20,14 +20,15 @@ source infra/profiles.env
 ALL=$(echo "$PROFILES" | awk 'NF{print $1}')
 TARGETS=${*:-$ALL}
 MODES=${MODES:-warm}; PIPELINES=${PIPELINES:-0}; KS=${KS:-64}; STEPS=${STEPS:-6}; TAG=${TAG:-baseline}
-POOLDIR=infra/opensandbox/out
+POOLDIR=infra/opensandbox/out; [ "${SCRATCH:-}" = tmpfs ] && POOLDIR=infra/opensandbox/out-tmpfs
 ./sync-code.sh
 for p in $TARGETS; do
   URL=http://opensandbox-$p.opensandbox-system.svc:80
   kubectl apply -f $POOLDIR/pool-$p.yaml
   for m in $MODES; do
     for s in $PIPELINES; do
-      for k in $KS; do
+      KK=$KS; [ "$p" = nitro ] && [ "$KS" = 64 ] && KK=48   # nitro 노드 용량 ~60
+      for k in $KK; do
         echo "=== [$p] RL mode=$m staleness=$s K=$k ==="
         kubectl -n rl-bench exec driver -- python /code/grpo_sandbox.py --profile $p --url $URL \
           --sandbox-mode $m --staleness $s --max-inflight $k --steps $STEPS --tag $TAG --out /results/rl.jsonl

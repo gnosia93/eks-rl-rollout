@@ -69,6 +69,10 @@ configToml: |
   mode = "dns+nft"$secure
 V
   # ---- 웜 풀 (Pool CR) ----
+  # nitro: VM이 코어 단위(2 vCPU)로 잡혀 노드(c7i.4xlarge)당 ~15개, NodePool cpu 한도 64(=4노드) → 최대 ~60개.
+  #        풀을 60 이하로 잡지 않으면 초과분이 Pending 으로 남아 claim 이 POD_READY_TIMEOUT 난다.
+  PS=$POOL_SIZE; PMAX=$((POOL_SIZE*2))
+  [ "$nodeclass" = nitro ] && { PS=${NITRO_POOL_SIZE:-52}; PMAX=58; }
   cat > $OUT/pool-$name.yaml <<P
 apiVersion: sandbox.opensandbox.io/v1alpha1
 kind: Pool
@@ -76,7 +80,7 @@ metadata:
   name: pool-$name
   namespace: $SANDBOX_NS
 spec:
-  capacitySpec: { bufferMin: $POOL_SIZE, bufferMax: $POOL_SIZE, poolMin: $POOL_SIZE, poolMax: $((POOL_SIZE*2)) }
+  capacitySpec: { bufferMin: $PS, bufferMax: $PS, poolMin: $PS, poolMax: $PMAX }
   template:
     metadata:
       labels: { app: rl-sandbox, profile: $name }$ANNO

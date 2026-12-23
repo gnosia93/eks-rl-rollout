@@ -118,6 +118,10 @@ class SandboxRunner:
         if self.mode != "reuse":
             return 0.0
         t = time.perf_counter()
+        # 풀이 K 개 이상 준비될 때까지 대기 (모자란 상태로 K 개를 동시에 claim 하면 초과분이 POD_READY_TIMEOUT)
+        if self.pool:
+            from sandbox_bench import wait_pool  # 같은 /code 디렉터리
+            await wait_pool(self.pool, self.max_inflight)
         sbxs = await asyncio.gather(*[self._create() for _ in range(self.max_inflight)])
         self.free = asyncio.Queue()
         for s in sbxs:
