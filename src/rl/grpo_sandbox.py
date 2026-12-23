@@ -120,7 +120,9 @@ class SandboxRunner:
         t = time.perf_counter()
         # 풀이 K 개 이상 준비될 때까지 대기 (모자란 상태로 K 개를 동시에 claim 하면 초과분이 POD_READY_TIMEOUT)
         if self.pool:
-            from sandbox_bench import wait_pool  # 같은 /code 디렉터리
+            import sys
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # ConfigMap 마운트(/code)
+            from sandbox_bench import wait_pool
             await wait_pool(self.pool, self.max_inflight)
         res = await asyncio.gather(*[self._create() for _ in range(self.max_inflight)], return_exceptions=True)
         self.free = asyncio.Queue()
