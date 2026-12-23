@@ -2,13 +2,15 @@
 # GPU 샌드박스: gVisor nvproxy (GPU 노드 전용, Step 8)
 #
 # 구조
-#   EKS AL2023 NVIDIA AMI 는 containerd 기본 런타임이 nvidia-container-runtime 이고,
-#   NVIDIA device plugin 이 할당한 GPU(NVIDIA_VISIBLE_DEVICES)를 이 런타임이 컨테이너에 주입한다.
-#   gVisor 는 이 "legacy" 주입 경로를 지원하므로, nvidia-container-runtime 의 하위(low-level) 런타임만
-#   runc → `runsc --nvproxy` 로 바꾼 별도 핸들러(runsc-gpu)를 만든다.
-#     kubelet → containerd → [runsc-gpu 핸들러] nvidia-container-runtime(legacy 모드: GPU 장치/라이브러리 주입)
-#                                                → runsc --nvproxy (사용자 공간 커널 + GPU ioctl 패스스루)
+#   EKS AL2023 NVIDIA AMI 에서 NVIDIA device plugin 은 할당한 GPU 를 환경변수 NVIDIA_VISIBLE_DEVICES 로 알려 주고,
+#   기본 런타임(nvidia-container-runtime)이 이를 보고 장치·드라이버 라이브러리를 주입한다.
+#   gVisor 는 gVisor 전용 shim(containerd-shim-runsc-v1) + runsc 설정 `nvproxy-docker = true` 로 같은 일을 한다:
+#     kubelet → containerd → [runsc-gpu 핸들러] containerd-shim-runsc-v1 → runsc (nvproxy, nvidia-container-runtime-hook 주입)
 #   기존 GPU 파드(기본 nvidia/runc 핸들러)는 영향을 받지 않는다.
+#
+#   ⚠ 처음에는 runc v2 shim 의 BinaryName 을 nvidia-container-runtime(→ runsc) 로 바꾸는 방식을 썼으나,
+#     컨테이너 종료 상태와 stdout 이 containerd 로 전달되지 않아 파드가 끝나도 Running 으로 남았다(실측).
+#     → gVisor 전용 shim 을 써야 한다.
 #
 # nvproxy: 컨테이너의 NVIDIA 드라이버 ioctl 을 gVisor Sentry 가 검사·변환한 뒤 호스트 드라이버로 전달.
 #   GPU 연산 자체는 네이티브와 같고, 오버헤드는 ioctl(커널 런치·메모리 할당) 경로와 호스트↔GPU 복사에서 생긴다.
@@ -40,37 +42,18 @@ spec:
                 cd /tmp && curl -fsSLO $URL/gvisor.tar.bz2 && curl -fsSLO $URL/gvisor.tar.bz2.sha512
                 sha512sum -c gvisor.tar.bz2.sha512 && tar -xjf gvisor.tar.bz2 -C /host/usr/local/bin
               fi
-              # ① runsc 를 --nvproxy 로 실행하는 래퍼 (nvidia-container-runtime 의 하위 런타임)
-              cat > /host/usr/local/bin/runsc-nvproxy <<'W'
-              #!/bin/sh
-              exec /usr/local/bin/runsc --nvproxy "$@"
-              W
-              chmod +x /host/usr/local/bin/runsc-nvproxy
-              # ② runsc-gpu 전용 nvidia-container-runtime 설정 (기본 설정은 건드리지 않음)
-              mkdir -p /host/etc/nvidia-runsc/nvidia-container-runtime
-              sed -e 's/^mode *=.*/mode = "legacy"/' \
-                  -e 's#^runtimes *=.*#runtimes = ["/usr/local/bin/runsc-nvproxy"]#' \
-                  /host/etc/nvidia-container-runtime/config.toml > /host/etc/nvidia-runsc/nvidia-container-runtime/config.toml
-              grep -q '^mode' /host/etc/nvidia-runsc/nvidia-container-runtime/config.toml || \
-                sed -i '/^\[nvidia-container-runtime\]/a mode = "legacy"' /host/etc/nvidia-runsc/nvidia-container-runtime/config.toml
-              grep -q '^runtimes' /host/etc/nvidia-runsc/nvidia-container-runtime/config.toml || \
-                sed -i '/^\[nvidia-container-runtime\]/a runtimes = ["/usr/local/bin/runsc-nvproxy"]' /host/etc/nvidia-runsc/nvidia-container-runtime/config.toml
-              # ③ XDG_CONFIG_HOME 으로 위 설정을 읽게 하는 nvidia-container-runtime 래퍼
-              cat > /host/usr/local/bin/nvidia-runsc <<'W'
-              #!/bin/sh
-              XDG_CONFIG_HOME=/etc/nvidia-runsc exec /usr/bin/nvidia-container-runtime "$@"
-              W
-              chmod +x /host/usr/local/bin/nvidia-runsc
-              # ④ containerd 핸들러 runsc-gpu 등록 (runc 호환 CLI 로 호출 → runc v2 shim + BinaryName)
+              # ① runsc-gpu 전용 runsc 설정: nvproxy + NVIDIA_VISIBLE_DEVICES 기반 장치 주입
+              printf '[runsc_config]\n  nvproxy = "true"\n  nvproxy-docker = "true"\n' > /host/etc/containerd/runsc-gpu.toml
+              # ② containerd 핸들러 runsc-gpu 등록 (gVisor 전용 shim)
               CFG=/host/etc/containerd/config.toml
               if ! grep -q "runtimes.runsc-gpu" $CFG; then
                 P="plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc-gpu"
                 grep -q "^version *= *3" $CFG || P='plugins."io.containerd.grpc.v1.cri".containerd.runtimes.runsc-gpu'
-                printf '\n[%s]\n  runtime_type = "io.containerd.runc.v2"\n[%s.options]\n  BinaryName = "/usr/local/bin/nvidia-runsc"\n' "$P" "$P" >> $CFG
+                printf '\n[%s]\n  runtime_type = "io.containerd.runsc.v1"\n[%s.options]\n  TypeUrl = "io.containerd.runsc.v1.options"\n  ConfigPath = "/etc/containerd/runsc-gpu.toml"\n' "$P" "$P" >> $CFG
                 nsenter -t 1 -m -u -i -n -p -- systemctl restart containerd
                 echo "registered runsc-gpu"
               fi
-              grep -E "^(mode|runtimes)" /host/etc/nvidia-runsc/nvidia-container-runtime/config.toml
+              cat /host/etc/containerd/runsc-gpu.toml
               echo READY; sleep infinity
       volumes: [{ name: host, hostPath: { path: / } }]
 ---
