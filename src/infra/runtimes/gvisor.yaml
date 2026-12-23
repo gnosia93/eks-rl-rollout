@@ -1,0 +1,54 @@
+# gVisor(runsc) 설치 DaemonSet: 샌드박스 노드(role=sandbox)에 runsc + containerd shim 설치 후 containerd 런타임 등록
+apiVersion: v1
+kind: Namespace
+metadata: { name: gvisor-system }
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: { name: gvisor-installer, namespace: gvisor-system }
+spec:
+  selector: { matchLabels: { app: gvisor-installer } }
+  template:
+    metadata: { labels: { app: gvisor-installer } }
+    spec:
+      hostPID: true
+      nodeSelector: { role: sandbox }
+      tolerations: [{ operator: Exists }]
+      containers:
+        - name: installer
+          image: alpine:3.21
+          securityContext: { privileged: true }
+          volumeMounts: [{ name: host, mountPath: /host }]
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              apk add -q --no-cache curl tar bzip2
+              if [ ! -x /host/usr/local/bin/runsc ]; then
+                URL=https://storage.googleapis.com/gvisor/releases/release/latest/$(uname -m)
+                cd /tmp && curl -fsSLO $URL/gvisor.tar.bz2 && curl -fsSLO $URL/gvisor.tar.bz2.sha512
+                sha512sum -c gvisor.tar.bz2.sha512
+                tar -xjf gvisor.tar.bz2 -C /host/usr/local/bin
+              fi
+              CFG=/host/etc/containerd/config.toml
+              if ! grep -q "runtimes.runsc" $CFG; then
+                if grep -q "^version *= *3" $CFG; then
+                  P="plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc"
+                else
+                  P='plugins."io.containerd.grpc.v1.cri".containerd.runtimes.runsc'
+                fi
+                printf '\n[%s]\n  runtime_type = "io.containerd.runsc.v1"\n' "$P" >> $CFG
+                nsenter -t 1 -m -u -i -n -p -- systemctl restart containerd
+                echo "registered runsc ($P) and restarted containerd"
+              fi
+              /host/usr/local/bin/runsc --version || true
+              echo READY; sleep infinity
+      volumes: [{ name: host, hostPath: { path: / } }]
+---
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata: { name: gvisor }
+handler: runsc
+scheduling:
+  nodeSelector: { role: sandbox }
+  tolerations: [{ key: sandbox, operator: Equal, value: "true", effect: NoSchedule }]

@@ -1,0 +1,57 @@
+# ---------------------------------------------------------------------------
+# Kata-Firecracker 사전 준비: containerd devmapper 스냅샷터 구성 (베어메탈 노드 전용)
+#
+# 왜 필요한가?
+#   Firecracker VMM은 virtio-fs/9p 같은 공유 파일시스템을 지원하지 않고 "블록 디바이스"만
+#   게스트에 붙일 수 있다. 그래서 컨테이너 이미지 레이어를 overlayfs가 아니라 블록 디바이스로
+#   제공하는 devmapper(thin-provisioning) 스냅샷터가 필요하다. kata-deploy는 이 부분을
+#   자동으로 만들어 주지 않으므로(try-kata-fc.values.yaml: "requires pre-configuration"),
+#   아래 DaemonSet이 노드에 loop 디바이스 기반 thin-pool을 만들고 containerd에 등록한다.
+#
+# 주의: 테스트용 구성이다. loop 디바이스 위 thin-pool은 실제 블록 디바이스(NVMe 등)보다
+#   I/O가 느리므로, kata-fc의 디스크 I/O 결과에는 이 오버헤드가 포함된다.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata: { name: kata-prep }
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: { name: devmapper-setup, namespace: kata-prep }
+spec:
+  selector: { matchLabels: { app: devmapper-setup } }
+  template:
+    metadata: { labels: { app: devmapper-setup } }
+    spec:
+      hostPID: true
+      nodeSelector: { sandbox-class: metal }
+      tolerations: [{ operator: Exists }]
+      containers:
+        - name: setup
+          image: alpine:3.21
+          securityContext: { privileged: true }
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              # 호스트 네임스페이스에서 실행 (호스트의 losetup/dmsetup/systemctl 사용)
+              nsenter -t 1 -m -u -i -n -p -- /bin/bash -euxc '
+                DIR=/var/lib/containerd/devmapper; POOL=containerd-pool
+                if ! dmsetup status $POOL >/dev/null 2>&1; then
+                  mkdir -p $DIR
+                  [ -f $DIR/data ] || truncate -s 120G $DIR/data     # thin-pool 데이터 영역 (sparse)
+                  [ -f $DIR/meta ] || truncate -s 8G  $DIR/meta      # thin-pool 메타데이터 영역
+                  DATA=$(losetup --find --show $DIR/data)
+                  META=$(losetup --find --show $DIR/meta)
+                  LEN=$(( $(blockdev --getsize64 $DATA) / 512 ))
+                  # 0 <섹터수> thin-pool <meta> <data> <블록크기 128섹터=64KB> <low-water-mark> <feature수> skip_block_zeroing
+                  dmsetup create $POOL --table "0 $LEN thin-pool $META $DATA 128 32768 1 skip_block_zeroing"
+                fi
+                CFG=/etc/containerd/config.toml
+                if ! grep -q "snapshotter.v1.devmapper" $CFG; then
+                  if grep -q "^version *= *3" $CFG; then Q="'"'"'"; else Q="\""; fi
+                  printf "\n[plugins.${Q}io.containerd.snapshotter.v1.devmapper${Q}]\n  pool_name = \"containerd-pool\"\n  root_path = \"/var/lib/containerd/devmapper\"\n  base_image_size = \"10GB\"\n  discard_blocks = true\n" >> $CFG
+                  systemctl restart containerd
+                fi
+                ctr plugins ls | grep devmapper
+              '
+              echo READY; sleep infinity
