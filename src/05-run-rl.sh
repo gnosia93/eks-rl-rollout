@@ -14,12 +14,13 @@
 #   KS        : 동시 실행 샌드박스 상한 목록                       기본 "64"
 #   STEPS     : 학습 스텝 수 (첫 스텝은 워밍업으로 집계 제외)       기본 6
 #   TAG       : 결과 라벨 (baseline / tuned-...)                   기본 baseline
+#   JAIL      : reuse 모드에서 롤아웃별 격리 (none | bwrap)          기본 none
 set -euo pipefail
 cd "$(dirname "$0")"
 source infra/profiles.env
 ALL=$(echo "$PROFILES" | awk 'NF{print $1}')
 TARGETS=${*:-$ALL}
-MODES=${MODES:-warm}; PIPELINES=${PIPELINES:-0}; KS=${KS:-64}; STEPS=${STEPS:-6}; TAG=${TAG:-baseline}
+MODES=${MODES:-warm}; PIPELINES=${PIPELINES:-0}; KS=${KS:-64}; STEPS=${STEPS:-6}; TAG=${TAG:-baseline}; JAIL=${JAIL:-none}
 POOLDIR=infra/opensandbox/out; [ "${SCRATCH:-}" = tmpfs ] && POOLDIR=infra/opensandbox/out-tmpfs
 ./sync-code.sh
 for p in $TARGETS; do
@@ -31,7 +32,7 @@ for p in $TARGETS; do
       for k in $KK; do
         echo "=== [$p] RL mode=$m staleness=$s K=$k ==="
         kubectl -n rl-bench exec driver -- python /code/grpo_sandbox.py --profile $p --url $URL \
-          --sandbox-mode $m --staleness $s --max-inflight $k --steps $STEPS --tag $TAG --out /results/rl.jsonl
+          --sandbox-mode $m --staleness $s --max-inflight $k --jail $JAIL --steps $STEPS --tag $TAG --out /results/rl.jsonl
       done
     done
   done

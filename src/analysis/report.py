@@ -17,14 +17,16 @@ import os
 import statistics
 from collections import defaultdict
 
-ORDER = ["runc-vm", "gvisor-vm", "runc-metal", "gvisor-metal", "kata-qemu", "kata-fc", "nitro"]
+ORDER = ["runc-vm", "runc-userns", "gvisor-vm", "runc-metal", "gvisor-metal", "kata-qemu", "kata-fc", "kata-clh", "nitro"]
 DESC = {
     "runc-vm": "runc / c7i.4xlarge(VM)",
+    "runc-userns": "runc + 사용자 네임스페이스(hostUsers:false) / c7i.4xlarge(VM)",
     "gvisor-vm": "gVisor / c7i.4xlarge(VM)",
-    "runc-metal": "runc / c5.metal",
-    "gvisor-metal": "gVisor / c5.metal",
-    "kata-qemu": "Kata-QEMU MicroVM / c5.metal",
-    "kata-fc": "Kata-Firecracker MicroVM / c5.metal",
+    "runc-metal": "runc / c7i.metal-24xl",
+    "gvisor-metal": "gVisor / c7i.metal-24xl",
+    "kata-qemu": "Kata-QEMU MicroVM / c7i.metal-24xl",
+    "kata-fc": "Kata-Firecracker MicroVM / c7i.metal-24xl",
+    "kata-clh": "Kata-Cloud Hypervisor MicroVM / c7i.metal-24xl",
     "nitro": "EC2 Nitro Sandbox(isolated-sandbox) / c7i.4xlarge(Auto Mode)",
 }
 

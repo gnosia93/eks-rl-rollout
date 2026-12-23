@@ -58,11 +58,21 @@ CODE_RE = re.compile(r"```(?:python)?\n(.*?)```", re.S)
 # 샌드박스 안에서 실행되는 래퍼: 사용자 코드를 timeout 으로 실행하고, 자식 프로세스 CPU 시간(user+sys)을 출력
 RUNNER = (
     "import subprocess,resource,sys\n"
-    "p=subprocess.run(['timeout','{t}','python3','/tmp/sol.py'],capture_output=True,text=True)\n"
+    "p=subprocess.run(['timeout','{t}','python3','{d}/sol.py'],capture_output=True,text=True)\n"
     "r=resource.getrusage(resource.RUSAGE_CHILDREN)\n"
     "print(p.stdout[-2000:]);print('__CPU=%.4f'%(r.ru_utime+r.ru_stime));sys.exit(p.returncode)\n"
 )
 CPU_RE = re.compile(r"__CPU=([0-9.]+)")
+
+# --jail bwrap: 세션 재사용 샌드박스 안에서 롤아웃마다 bubblewrap 으로 한 번 더 격리
+#   - 루트 파일시스템 읽기 전용, /tmp 는 롤아웃마다 새 tmpfs (이전 롤아웃의 흔적이 안 보임)
+#   - 네트워크·IPC·UTS·사용자 네임스페이스 분리 (네트워크 차단)
+#   - PID 네임스페이스는 쓰지 않음: 컨테이너 안에서는 새 /proc 마운트가 막혀 있어(가려진 /proc 경로) 기존 /proc 를 읽기 전용으로 연결
+JAIL_DIR = "/w"
+BWRAP = ("bwrap --unshare-user --unshare-ipc --unshare-net --unshare-uts --unshare-cgroup-try --die-with-parent "
+         "--new-session --ro-bind / / --tmpfs /tmp --bind /w /w --dev /dev --ro-bind /proc /proc --chdir /w ")
+JAIL_SETUP = ("command -v bwrap >/dev/null || (apt-get -qq update >/dev/null && "
+              "DEBIAN_FRONTEND=noninteractive apt-get -qq install -y bubblewrap >/dev/null); mkdir -p /w; command -v bwrap")
 
 
 def build_prompt(tok, ex) -> str:
@@ -91,10 +101,12 @@ def pct(xs, q):
 class SandboxRunner:
     """보상 워커. 전용 스레드의 asyncio 루프에서 동작하며, 배치 단위 작업을 Future 로 돌려준다."""
 
-    def __init__(self, url, mode, pool, image, exec_timeout, max_inflight):
+    def __init__(self, url, mode, pool, image, exec_timeout, max_inflight, jail="none"):
         self.cfg = ConnectionConfig(domain=url.replace("http://", ""), api_key=os.environ.get("OPEN_SANDBOX_API_KEY"),
                                     request_timeout=timedelta(seconds=300))
         self.mode, self.pool, self.image, self.exec_timeout = mode, pool, image, exec_timeout
+        self.jail = jail
+        self.wdir = JAIL_DIR if jail == "bwrap" else "/tmp"
         self.max_inflight = max_inflight
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
@@ -129,6 +141,13 @@ class SandboxRunner:
         for s in res:
             if not isinstance(s, BaseException):
                 self.free.put_nowait(s)
+        if self.jail == "bwrap" and not any(isinstance(x, BaseException) for x in res):
+            async def setup(sb):
+                ex = await sb.commands.run(JAIL_SETUP)
+                if "bwrap" not in "".join(m.text for m in ex.logs.stdout):
+                    raise RuntimeError("bubblewrap 설치 실패 (샌드박스 egress 확인)")
+            res = list(res) + list(await asyncio.gather(*[setup(sb) for sb in res], return_exceptions=True))
+            res = [x for x in res if x is not None]
         errs = [e for e in res if isinstance(e, BaseException)]
         if errs:  # 일부만 성공한 경우 잡아둔 샌드박스를 반납하고 실패 (풀 누수 방지)
             await self._shutdown()
@@ -140,8 +159,10 @@ class SandboxRunner:
 
     async def _exec(self, sbx: Sandbox, script: str) -> tuple[float, float | None]:
         b64s = base64.b64encode(script.encode()).decode()
-        b64r = base64.b64encode(RUNNER.format(t=self.exec_timeout).encode()).decode()
-        cmd = f"echo {b64s} | base64 -d > /tmp/sol.py && echo {b64r} | base64 -d > /tmp/run.py && python3 /tmp/run.py"
+        b64r = base64.b64encode(RUNNER.format(t=self.exec_timeout, d=self.wdir).encode()).decode()
+        d = self.wdir
+        run = (BWRAP if self.jail == "bwrap" else "") + f"python3 {d}/run.py"
+        cmd = f"echo {b64s} | base64 -d > {d}/sol.py && echo {b64r} | base64 -d > {d}/run.py && {run}"
         ex = await sbx.commands.run(cmd)
         out = "".join(m.text for m in ex.logs.stdout)
         m = CPU_RE.search(out)
@@ -167,7 +188,7 @@ class SandboxRunner:
             t = time.perf_counter()
             if self.mode == "reuse":
                 try:
-                    await sbx.commands.run("rm -f /tmp/sol.py /tmp/run.py")
+                    await sbx.commands.run(f"rm -rf {self.wdir}/sol.py {self.wdir}/run.py {self.wdir}/__pycache__")
                 except Exception:  # noqa: BLE001
                     pass
                 self.free.put_nowait(sbx)
@@ -220,6 +241,7 @@ def main() -> None:
     ap.add_argument("--max-new-tokens", type=int, default=320)
     ap.add_argument("--lr", type=float, default=1e-6)
     ap.add_argument("--exec-timeout", type=int, default=10)
+    ap.add_argument("--jail", choices=["none", "bwrap"], default="none", help="reuse 모드에서 롤아웃별 bubblewrap 격리")
     ap.add_argument("--out", default="/results/rl.jsonl")
     ap.add_argument("--tag", default="baseline", help="튜닝 전/후 비교용 라벨 (baseline / tuned-...)")
     a = ap.parse_args()
@@ -232,7 +254,7 @@ def main() -> None:
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr)
     ds = load_dataset("google-research-datasets/mbpp", "sanitized", split="train").shuffle(seed=0)
     runner = SandboxRunner(a.url, a.sandbox_mode, a.pool or f"pool-{a.profile}", a.image, a.exec_timeout,
-                           a.max_inflight)
+                           a.max_inflight, a.jail)
     t_prepare = runner.prepare()
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     fout = open(a.out, "a")
