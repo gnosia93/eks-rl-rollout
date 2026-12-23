@@ -109,12 +109,15 @@ def bench_tables(B, tag):
 
 
 def rl_rows(R, tag):
-    R = [r for r in R if r.get("tag", "baseline") == tag and r["step"] > 0]  # step 0 = 워밍업 제외
+    R = [r for r in R if r.get("type") != "summary" and r.get("tag", "baseline") == tag and r["step"] > 0]  # step 0 = 워밍업 제외
     g = defaultdict(list)
     for r in R:
         g[(r["profile"], r["sandbox_mode"])].append(r)
     res = {}
     for (p, m), rs in g.items():
+        rs = [r for r in rs if r.get("pipeline", "sync") == "sync"]
+        if not rs:
+            continue
         res[(p, m)] = {k: med([r.get(k) for r in rs]) for k in
                        ["T1_generate", "T_reward_wall", "T2_claim_p50", "T2_claim_p99", "T34_exec_p50", "T34_exec_p99",
                         "T5_cleanup_p50", "T6_update", "T_total", "gpu_idle_ratio", "reward_mean"]}
@@ -177,10 +180,98 @@ def compare(R, tags):
     return f"#### 튜닝 전/후 비교 — `{a}` → `{b}`\n\n" + table(["런타임 / 노드", "모드", "지표", a, b, "변화"], rows)
 
 
+GEN_DESC = {"c5": "c5 (Intel Cascade Lake)", "c6i": "c6i (Intel Ice Lake)", "c7i": "c7i (Intel Sapphire Rapids)",
+            "c8i": "c8i (Intel Granite Rapids)", "c6g": "c6g (Graviton2)", "c7g": "c7g (Graviton3)",
+            "c8g": "c8g (Graviton4)", "c9g": "c9g (Graviton 최신)"}
+GEN_ORDER = list(GEN_DESC)
+ENGINE_COLS = [("godot_physics", "Godot 물리 1,500강체×600f"), ("godot_logic", "Godot GDScript 로직 틱"),
+               ("bullet", "Bullet 물리 3,000강체×600스텝"), ("cs_logic", "C# 엔티티 틱"), ("cs_astar", "C# A* 경로탐색"),
+               ("cs_gc", "C# GC 압력"), ("cc_single", "C++ 빌드 1코어"), ("cc_parallel", "C++ 빌드 8코어 동시")]
+
+
+def engine_table(E, base="c5"):
+    by = {r["gen"]: r for r in E}
+    gens = [g for g in GEN_ORDER if g in by]
+    if base not in by:
+        base = gens[0]
+    rows = []
+    for g in gens:
+        r = by[g]
+        row = [GEN_DESC.get(g, g), r.get("arch")]
+        for k, _ in ENGINE_COLS:
+            v, b = r.get(k), by[base].get(k)
+            row.append("-" if v is None else f"{v:.3f}s" + (f" (×{b / v:.2f})" if b and v else ""))
+        rows.append(row)
+    # 항목별 1위
+    best = []
+    for k, label in ENGINE_COLS:
+        cand = [(by[g].get(k), g) for g in gens if by[g].get(k)]
+        if cand:
+            best.append(f"{label}: **{min(cand)[1]}**")
+    return (f"#### EC2 세대별 헤드리스 게임 엔진 로직 성능 — 2xlarge(8 vCPU), 3회 중앙값 (괄호: {base} 대비 속도 배수, 클수록 빠름)\n\n"
+            + table(["인스턴스", "아키텍처"] + [l for _, l in ENGINE_COLS], rows) + "\n\n항목별 최고: " + " · ".join(best))
+
+
+def gpu_table(G):
+    g = defaultdict(list)
+    for r in G:
+        g[r["runtime"]].append(r)
+    cols = [("pod_start_s", "파드 기동(s)", "{:.0f}"), ("cuda_init_s", "CUDA 초기화(s)", "{:.2f}"),
+            ("launch_us", "커널 런치 왕복(μs)", "{:.1f}"), ("matmul_tflops", "bf16 행렬곱(TFLOPS)", "{:.1f}"),
+            ("h2d_gbps", "H2D(GB/s)", "{:.1f}"), ("d2h_gbps", "D2H(GB/s)", "{:.1f}"), ("llm_ms_per_tok", "LLM 생성(ms/token)", "{:.2f}")]
+    rows = []
+    base = g.get("runc")
+    for rt in ["runc", "gvisor-gpu"]:
+        if rt not in g:
+            continue
+        row = [{"runc": "runc (기본 nvidia 런타임)", "gvisor-gpu": "gVisor nvproxy"}[rt], g[rt][0].get("gpu", "")]
+        for k, _, f in cols:
+            v = med([r.get(k) for r in g[rt]])
+            b = med([r.get(k) for r in base]) if base else None
+            row.append("-" if v is None else f.format(v) + (f" ({(v - b) / b:+.0%})" if b and rt != "runc" else ""))
+        rows.append(row)
+    return "#### GPU 샌드박스 — runc vs gVisor nvproxy (g6e.2xlarge, 3회 중앙값, 괄호: runc 대비 변화)\n\n" + table(
+        ["런타임", "GPU"] + [l for _, l, _ in cols], rows)
+
+
+def async_table(R):
+    S = [r for r in R if r.get("type") == "summary"]
+    rows = []
+    for r in sorted(S, key=lambda r: (ORDER.index(r["profile"]) if r["profile"] in ORDER else 99, r["sandbox_mode"],
+                                      r["pipeline"], -r["max_inflight"])):
+        rows.append([DESC.get(r["profile"], r["profile"]), r["sandbox_mode"], r["pipeline"], r["max_inflight"],
+                     f"{r['gpu_util']:.0%}", f"{r['rollouts_per_sec']:.2f}", sec(r["wall"]),
+                     ms(r["sandbox_sec_per_rollout"]), ms(r["cpu_sec_per_rollout"]),
+                     f"{r['required_concurrency']:.1f}", f"{r['required_vcpu_busy']:.2f}", f"{r['reward_mean']:.2f}", r["errors"]])
+    return ("#### 동기식 vs 큐 기반 비동기식 — GPU 가동률 · 처리량 · CPU 필요량\n\n" + table(
+        ["런타임 / 노드", "샌드박스 모드", "파이프라인", "동시 샌드박스 상한 K", "GPU 가동률", "처리량(rollout/s)", "총 시간(s)",
+         "롤아웃당 샌드박스 점유(ms)", "롤아웃당 CPU(ms)", "필요 동시 샌드박스(L=λW)", "실사용 vCPU(λ×CPU)", "평균 보상", "실패"], rows))
+
+
+def bench_compare(B, a, b):
+    rows = []
+    def get(tag, p, c, key):
+        xs = [r[key].get("p50") for r in B if r.get("tag", "baseline") == tag and r["profile"] == p and r["mode"] == "warm"
+              and r["concurrency"] == c and r.get(key)]
+        return med(xs)
+    def wall(tag, p, c):
+        return med([r["step_wall"] for r in B if r.get("tag", "baseline") == tag and r["profile"] == p and r["mode"] == "warm" and r["concurrency"] == c])
+    for p in order({r["profile"] for r in B if r.get("tag") == b}):
+        for c in [16, 64]:
+            for label, fa, fb, fmt in [("디스크 I/O 128MB p50", get(a, p, c, "t_exec_io"), get(b, p, c, "t_exec_io"), ms),
+                                       ("스텝 wall-clock", wall(a, p, c), wall(b, p, c), sec)]:
+                if fa is None or fb is None:
+                    continue
+                rows.append([DESC.get(p, p), c, label, fmt(fa), fmt(fb), f"{(fb - fa) / fa:+.0%}"])
+    return f"#### 병목 수정 전/후 — 샌드박스 벤치마크 (`{a}` → `{b}`)\n\n" + table(["런타임 / 노드", "동시성", "지표", a, b, "변화"], rows)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bench", default="results/bench.jsonl")
     ap.add_argument("--rl", default="results/rl.jsonl")
+    ap.add_argument("--engine", default="results/engine.jsonl")
+    ap.add_argument("--gpu", default="results/gpu.jsonl")
     ap.add_argument("--out", default="results/report.md")
     a = ap.parse_args()
     B, R = load(a.bench), load(a.rl)
@@ -194,6 +285,16 @@ def main():
             parts.append(rl_table(R, t)[0])
     if len(tags) > 1 and R:
         parts.append(compare(R, tags))
+    btags = sorted({r.get("tag", "baseline") for r in B}, key=lambda t: (t != "baseline", t))
+    if len(btags) > 1:
+        parts.append(bench_compare(B, btags[0], btags[-1]))
+    if any(r.get("type") == "summary" for r in R):
+        parts.append(async_table(R))
+    E, G = load(a.engine), load(a.gpu)
+    if E:
+        parts.append(engine_table(E))
+    if G:
+        parts.append(gpu_table(G))
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     open(a.out, "w").write("\n\n".join(parts) + "\n")
 
