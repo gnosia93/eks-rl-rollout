@@ -17,7 +17,7 @@ import os
 import statistics
 from collections import defaultdict
 
-ORDER = ["runc-vm", "gvisor-vm", "runc-metal", "gvisor-metal", "kata-qemu", "kata-fc"]
+ORDER = ["runc-vm", "gvisor-vm", "runc-metal", "gvisor-metal", "kata-qemu", "kata-fc", "nitro"]
 DESC = {
     "runc-vm": "runc / c7i.4xlarge(VM)",
     "gvisor-vm": "gVisor / c7i.4xlarge(VM)",
@@ -25,6 +25,7 @@ DESC = {
     "gvisor-metal": "gVisor / c5.metal",
     "kata-qemu": "Kata-QEMU MicroVM / c5.metal",
     "kata-fc": "Kata-Firecracker MicroVM / c5.metal",
+    "nitro": "EC2 Nitro Sandbox(isolated-sandbox) / c7i.4xlarge(Auto Mode)",
 }
 
 
