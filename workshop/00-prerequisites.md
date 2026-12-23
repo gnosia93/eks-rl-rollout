@@ -13,7 +13,8 @@
 - EKS/EC2/CloudFormation/IAM/VPC 생성 권한
 - EC2 서비스 쿼터(ap-northeast-2)
   - Running On-Demand **G and VT** instances ≥ 8 vCPU (g6e.2xlarge)
-  - Running On-Demand **Standard** instances ≥ 120 vCPU (c5.metal 96 + c7i.4xlarge 16 + m7i.xlarge×2 8)
+  - Running On-Demand **Standard** instances ≥ 192 vCPU (c5.metal 96 + c7i.4xlarge 16 + m7i.xlarge×3 12 + Nitro c7i.4xlarge 최대 4대 64)
+  - 7단계(세대별 엔진)까지 하면 +64 vCPU (2xlarge × 8)
 
 ```bash
 aws service-quotas get-service-quota --region ap-northeast-2 --service-code ec2 --quota-code L-DB2E81BA  # G/VT
@@ -23,15 +24,16 @@ aws service-quotas get-service-quota --region ap-northeast-2 --service-code ec2 
 ## 저장소 구조
 ```
 src/
-├── 01-create-cluster.sh … 06-report.sh, 99-cleanup.sh   # 워크샵 단계별 실행 스크립트
+├── 01-create-cluster.sh … 09-run-soci-bench.sh, 99-cleanup.sh   # 워크샵 단계별 실행 스크립트
 ├── sync-code.sh                     # 코드 → ConfigMap(rl-code) 동기화
 ├── infra/
-│   ├── cluster.yaml                 # eksctl 클러스터 정의 (노드 그룹 4개)
-│   ├── profiles.env                 # 샌드박스 런타임 프로파일 정의 (6개)
-│   ├── runtimes/                    # gVisor 설치 DS, devmapper 설치 DS, kata-deploy values
+│   ├── cluster.yaml                 # eksctl 클러스터 정의 (관리형 노드 그룹 4개 + Auto Mode)
+│   ├── profiles.env                 # 샌드박스 런타임 프로파일 정의 (7개)
+│   ├── runtimes/                    # gVisor·gVisor-GPU 설치 DS, devmapper DS, kata-deploy values, Nitro NodePool
 │   └── opensandbox/render.sh        # 프로파일별 server values + Pool CR 생성
 ├── k8s/                             # 드라이버 파드, RBAC
 ├── bench/sandbox_bench.py           # 런타임 마이크로 벤치마크 (T2~T5)
 ├── rl/grpo_sandbox.py               # GRPO 학습 루프 + T1~T6 계측
+├── engine-bench/ · gpu-bench/ · soci-bench/   # 7·8·9단계
 └── analysis/report.py               # jsonl → Markdown 표
 ```
