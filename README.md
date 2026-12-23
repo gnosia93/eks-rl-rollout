@@ -1,6 +1,6 @@
 # eks-rl-sandbox
 
-![](images/eks-rl-sandbox.jpg)
+![](images/eks-rl-sandbox-2.jpg)
 
 <details open>
 <summary><b>아키텍처 다이어그램 검토 코멘트</b> (기준: <code>images/eks-rl-sandbox-2.jpg</code> 수정본)</summary>
