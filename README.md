@@ -1,32 +1,8 @@
 # eks-rl-sandbox
 
-![](images/eks-rl-sandbox-2.jpg)
+![](images/eks-rl-sandbox-3.jpg)
 
-<details open>
-<summary><b>아키텍처 다이어그램 검토 코멘트</b> (<code>images/eks-rl-sandbox-2.jpg</code>)</summary>
 
-> **아래 항목은 모두 위 그림(`eks-rl-sandbox-2.jpg`) 기준입니다.** 이전 버전에 대한 코멘트 중 이 그림에서 이미 고쳐진 것(컨트롤 서비스 위치, 실행 결과 반환 라벨, Terminate/Replenish 분리, RuntimeClass 표기, 롤아웃 워커·보상 함수·ECR·Karpenter 추가, 괄호, `<50ms` 조건)은 제외했습니다.
-> - 아직 남아 있는 항목: 4, 5, 11, 12 · 이 그림에서 새로 보이는 항목: 1, 2, 3, 6 · 실측 결과로 보완을 권장하는 항목: 7, 8, 9, 10
-
-**수정 필요 (정확성)**
-1. **RL Training Cluster 위치**: GPU 학습 노드가 `Amazon EKS Cluster` 박스 밖에 그려져 있습니다. 제목이 "Single Cluster Architecture"이고 실제 구성도 GPU 노드 그룹이 같은 클러스터 안에 있으므로, EKS 박스 안의 **GPU Node Group**으로 옮겨야 합니다.
-2. **요청 시작점**: `1. Request Parallel Rollouts`가 Policy Model에서 출발합니다. SDK를 호출하는 주체는 **Rollout Worker**이므로 화살표 시작점을 Rollout Worker로 옮겨야 합니다.
-3. **Lifecycle API 대상**: Lifecycle API가 `BatchSandbox & Warm Pool Controller`로 바로 들어갑니다. 실제로는 Rollout Worker → **OpenSandbox API Server**(`opensandbox-server`) → BatchSandbox CR 생성 → 컨트롤러 순서입니다. 컨트롤러는 API를 직접 받지 않습니다.
-4. **실행 경로(3. Execute)**: 화살표가 여전히 Pre-warmed Pool 쪽을 가리킵니다. 실행은 할당이 끝난 **Active Rollout Sandboxes**의 `execd`로 가야 합니다. 또 같은 클러스터 안에서는 SDK가 **샌드박스 Pod IP(execd)로 직접 통신**하므로(이 저장소 실측 구성), Ingress Gateway는 "외부 접근 시 선택"으로 표시하는 것이 정확합니다.
-5. **실행 결과 반환 경로**: `4. Return Execution Results`가 샌드박스에서 RL Trainer로 바로 갑니다. 실제로는 샌드박스 → **Rollout Worker → Reward Function → RL Trainer** 순서입니다.
-6. **AWS ALB/NLB**: VPC edge에 있지만 아무것과도 연결되어 있지 않습니다. 단일 클러스터 내부 통신에는 필요 없으므로, 외부에서 OpenSandbox API를 쓸 때만 쓰는 선택 요소로 표시하거나 빼는 것을 권장합니다.
-
-**실측 기반 보완**
-7. **`< 50ms Allocation (warm pool hit)`**: 50ms는 Kubernetes 바인딩만의 목표치입니다. 이 저장소 실측에서 SDK `Sandbox.create()` 기준 웜 풀 claim은 동시 1개일 때 **약 0.4~0.7초**였습니다. 또 RL 스텝마다 64개를 kill/claim하면 **풀이 고갈되어 p99가 22~25초**까지 늘어났습니다. "< 1s (warm pool hit), 고갈 시 콜드 생성(수~수십 초)"처럼 조건을 함께 적고, 대안인 **세션 재사용(reuse)** 경로를 추가하는 것을 권장합니다.
-8. **Nitro Sandbox 노드 프로비저닝**: 관리형 노드 그룹에서 Nitro Sandbox를 쓰려면 커스텀 AMI와 Nitro Enclaves 활성화가 필요합니다. 그래서 이 저장소는 **EKS Auto Mode**(Karpenter 기반 관리형)를 씁니다. `Karpenter` 박스를 "EKS Auto Mode (Karpenter)"로 바꾸는 것이 실제 구성과 맞습니다.
-9. **Nitro Sandbox 기본 스로틀**: 샌드박스당 기본값이 네트워크 **100Mbps / 1,500pps**, overlay 디스크 **50MBps**입니다. 병목 문서와 연결되는 핵심 제약이므로 워커 노드 박스에 `sandbox.amazonaws.com/*` 어노테이션으로 조정 가능하다고 한 줄 적어 두는 것을 권장합니다.
-10. **Intel 인스턴스 vCPU 올림**: Nitro Sandbox는 SMT 인스턴스(Intel)에서 1 vCPU 요청을 2 vCPU(물리 코어)로 올립니다. 실측에서도 `nproc = 2`였습니다. 노드 예시를 Graviton으로 둔 것은 맞으며, 그 이유를 주석으로 적어 두면 좋습니다.
-
-**기타**
-11. `Headless Game Simulator (PUBG/inZOI …)`에 실제 게임 타이틀명이 남아 있습니다. 공개 저장소라면 일반 명칭으로 바꾸는 것을 검토하세요.
-12. Pre-warmed Pool의 MicroVM에도 Egress Network Policy가 적용되어야 합니다(Active와 같은 파드 템플릿). 표시를 Pool 쪽까지 넓히는 것을 권장합니다.
-
-</details>
 
 ## 게임 RL은 무엇이고, GPU 모델과 샌드박스는 각각 무슨 일을 하나?
 
