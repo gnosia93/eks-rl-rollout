@@ -118,6 +118,10 @@ def rl_rows(R, tag):
         rs = [r for r in rs if r.get("pipeline", "sync") == "sync"]
         if not rs:
             continue
+        for r in rs:  # 스텝 합계 / GPU 유휴 비율 (동기식: GPU 대기 = 보상 wall-clock)
+            wait = r.get("gpu_wait", r.get("T_reward_wall"))
+            r.setdefault("T_total", r["T1_generate"] + wait + r["T6_update"])
+            r.setdefault("gpu_idle_ratio", wait / r["T_total"])
         res[(p, m)] = {k: med([r.get(k) for r in rs]) for k in
                        ["T1_generate", "T_reward_wall", "T2_claim_p50", "T2_claim_p99", "T34_exec_p50", "T34_exec_p99",
                         "T5_cleanup_p50", "T6_update", "T_total", "gpu_idle_ratio", "reward_mean"]}
@@ -162,22 +166,23 @@ def rl_table(R, tag):
 
 
 def compare(R, tags):
+    """프로파일별로 baseline(첫 tag) 과 튜닝(마지막 tag) 의 RL 스텝을 비교 (샌드박스 모드가 달라도 비교)."""
     a, b = tags[0], tags[-1]
     ra, rb = rl_rows(R, a), rl_rows(R, b)
+    pa = {k[0]: (k[1], v) for k, v in ra.items()}
+    pb = {k[0]: (k[1], v) for k, v in rb.items()}
     rows = []
-    for k in order({x[0] for x in ra}):
-        for m in ["cold", "warm", "reuse"]:
-            if (k, m) in ra and (k, m) in rb:
-                va, vb = ra[(k, m)], rb[(k, m)]
-                for f, label, fmt in [("T_reward_wall", "보상 대기(s)", sec), ("T2_claim_p99", "T2 할당 p99(ms)", ms),
-                                      ("T34_exec_p99", "실행 p99(ms)", ms), ("T_total", "스텝 합계(s)", sec),
-                                      ("gpu_idle_ratio", "GPU 유휴 비율", lambda x: f"{x:.0%}")]:
-                    x, y = va[f], vb[f]
-                    if x is None or y is None:
-                        continue
-                    d = f"{(y - x) / x:+.0%}" if x else "-"
-                    rows.append([DESC.get(k, k), m, label, fmt(x), fmt(y), d])
-    return f"#### 튜닝 전/후 비교 — `{a}` → `{b}`\n\n" + table(["런타임 / 노드", "모드", "지표", a, b, "변화"], rows)
+    for k in order(set(pa) & set(pb)):
+        (ma, va), (mb, vb) = pa[k], pb[k]
+        for f, label, fmt in [("T_reward_wall", "보상 대기 = GPU 유휴(s)", sec), ("T2_claim_p99", "T2 할당 p99(ms)", ms),
+                              ("T34_exec_p99", "실행 p99(ms)", ms), ("T_total", "스텝 합계(s)", sec),
+                              ("gpu_idle_ratio", "GPU 유휴 비율", lambda x: f"{x:.0%}")]:
+            x, y = va[f], vb[f]
+            if x is None or y is None:
+                continue
+            d = f"{(y - x) / x:+.0%}" if x else "-"
+            rows.append([DESC.get(k, k), f"{ma} → {mb}", label, fmt(x), fmt(y), d])
+    return f"#### RL 병목 수정 전/후 — `{a}` → `{b}`\n\n" + table(["런타임 / 노드", "샌드박스 모드", "지표", a, b, "변화"], rows)
 
 
 GEN_DESC = {"c5": "c5 (Intel Cascade Lake)", "c6i": "c6i (Intel Ice Lake)", "c7i": "c7i (Intel Sapphire Rapids)",
