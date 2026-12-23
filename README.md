@@ -1,4 +1,4 @@
-# eks-rl-sandbox
+# eks-rl-rollout
 
 하나의 Amazon EKS 클러스터에서 **GPU 트레이너(정책 모델)** 와 **CPU 롤아웃 샌드박스(OpenSandbox)** 를 함께 운영할 때,
 샌드박스 런타임(runc · gVisor · Kata-QEMU · Kata-Firecracker · EC2 Nitro Sandbox)별 성능과 RL 스텝 구간별 병목을 실측한 저장소입니다.
