@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# 프로파일별 OpenSandbox server Helm values 및 Pool CR 렌더링 → src/infra/opensandbox/out/
+set -euo pipefail
+cd "$(dirname "$0")"; source ../profiles.env
+OUT=out; mkdir -p $OUT
+echo "$PROFILES" | while read -r name rc stype nodeclass; do
+  [ -z "$name" ] && continue
+  rcline=""; secure=""
+  if [ "$rc" != none ]; then
+    rcline="runtimeClassName: $rc"
+    secure=$'\n'"  [secure_runtime]"$'\n'"  type = \"$stype\""$'\n'"  k8s_runtime_class = \"$rc\""
+  fi
+  # ---- server values (프로파일당 1개 server 릴리스) ----
+  cat > $OUT/values-$name.yaml <<V
+fullnameOverride: opensandbox-$name
+server:
+  image: { repository: opensandbox/server, tag: release-$OSB_VERSION }
+  nodeSelector: { role: system }
+  env:
+    - name: OPENSANDBOX_SERVER_API_KEY
+      valueFrom: { secretKeyRef: { name: opensandbox-api-key, key: api-key } }
+extraFiles:
+  batchsandbox-template.yaml: |
+    metadata:
+    spec:
+      replicas: 1
+      template:
+        spec:
+          restartPolicy: Never
+          nodeSelector: { role: sandbox, sandbox-class: $nodeclass }
+          tolerations:
+            - { key: sandbox, operator: Equal, value: "true", effect: NoSchedule }
+configToml: |
+  [server]
+  host = "0.0.0.0"
+  port = 80
+  [log]
+  level = "INFO"
+  [runtime]
+  type = "kubernetes"
+  execd_image = "opensandbox/execd:release-$OSB_VERSION"
+  [kubernetes]
+  namespace = "$SANDBOX_NS"
+  workload_provider = "batchsandbox"
+  batchsandbox_template_file = "/etc/opensandbox/batchsandbox-template.yaml"
+  [egress]
+  image = "opensandbox/egress:release-$OSB_VERSION"
+  mode = "dns+nft"$secure
+V
+  # ---- 웜 풀 (Pool CR) ----
+  cat > $OUT/pool-$name.yaml <<P
+apiVersion: sandbox.opensandbox.io/v1alpha1
+kind: Pool
+metadata:
+  name: pool-$name
+  namespace: $SANDBOX_NS
+spec:
+  capacitySpec: { bufferMin: $POOL_SIZE, bufferMax: $POOL_SIZE, poolMin: $POOL_SIZE, poolMax: $((POOL_SIZE*2)) }
+  template:
+    metadata:
+      labels: { app: rl-sandbox, profile: $name }
+    spec:
+      $rcline
+      nodeSelector: { role: sandbox, sandbox-class: $nodeclass }
+      tolerations:
+        - { key: sandbox, operator: Equal, value: "true", effect: NoSchedule }
+      volumes:
+        - { name: opensandbox-bin, emptyDir: {} }
+      initContainers:
+        - name: task-executor-installer
+          image: opensandbox/task-executor:release-$OSB_VERSION
+          command: ["/bin/sh", "-c", "cp /workspace/server /opt/opensandbox/task-executor && chmod +x /opt/opensandbox/task-executor"]
+          volumeMounts: [{ name: opensandbox-bin, mountPath: /opt/opensandbox }]
+        - name: execd-installer
+          image: opensandbox/execd:release-$OSB_VERSION
+          command: ["/bin/sh", "-c", "cp ./execd ./bootstrap.sh /opt/opensandbox/ && chmod +x /opt/opensandbox/execd /opt/opensandbox/bootstrap.sh"]
+          volumeMounts: [{ name: opensandbox-bin, mountPath: /opt/opensandbox }]
+      containers:
+        - name: sandbox
+          image: $SANDBOX_IMAGE
+          command: ["/opt/opensandbox/task-executor", "-listen-addr=0.0.0.0:5758", "-log-dir=/tmp"]
+          env:
+            - { name: EXECD, value: /opt/opensandbox/execd }
+            - { name: EXECD_ENVS, value: /opt/opensandbox/.env }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          volumeMounts: [{ name: opensandbox-bin, mountPath: /opt/opensandbox }]
+P
+done
+ls $OUT
