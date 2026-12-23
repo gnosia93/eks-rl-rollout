@@ -18,6 +18,15 @@ echo "$PROFILES" | while read -r name rc stype nodeclass; do
   rcline=""; secure=""
   # Nitro Sandbox 는 파드 requests 로 VM 크기를 정하고 requests 이상은 못 쓴다 → requests 를 실제 사용량으로 설정
   if [ "$rc" = isolated-sandbox ]; then REQ='{ cpu: "1", memory: 512Mi }'; else REQ='{ cpu: 100m, memory: 256Mi }'; fi
+  # Nitro Sandbox 기본 스로틀(샌드박스당): 네트워크 100Mbps / 1,500pps, overlay 디스크 400Mbps(=50MBps) + IOPS 제한.
+  # 튜닝 실험(SCRATCH=tmpfs)에서는 이 스로틀을 끈다 → 기본값이 병목인지 전/후 비교.
+  ANN='{ app: rl-sandbox, profile: '$name' }'; ANNO=''
+  if [ "$rc" = isolated-sandbox ] && [ "$SCRATCH" = tmpfs ]; then
+    ANNO=$'\n      annotations:'
+    for k in ingress-bandwidth egress-bandwidth ingress-packets-per-second egress-packets-per-second overlay-disk-bandwidth overlay-disk-iops; do
+      ANNO+=$'\n        sandbox.amazonaws.com/'$k': "disabled"'
+    done
+  fi
   if [ "$rc" != none ]; then
     rcline="runtimeClassName: $rc"
     secure=$'\n'"  [secure_runtime]"$'\n'"  type = \"$stype\""$'\n'"  k8s_runtime_class = \"$rc\""
@@ -70,7 +79,7 @@ spec:
   capacitySpec: { bufferMin: $POOL_SIZE, bufferMax: $POOL_SIZE, poolMin: $POOL_SIZE, poolMax: $((POOL_SIZE*2)) }
   template:
     metadata:
-      labels: { app: rl-sandbox, profile: $name }
+      labels: { app: rl-sandbox, profile: $name }$ANNO
     spec:
       $rcline
       nodeSelector: { role: sandbox, sandbox-class: $nodeclass }
