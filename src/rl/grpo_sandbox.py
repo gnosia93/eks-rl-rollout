@@ -122,10 +122,15 @@ class SandboxRunner:
         if self.pool:
             from sandbox_bench import wait_pool  # 같은 /code 디렉터리
             await wait_pool(self.pool, self.max_inflight)
-        sbxs = await asyncio.gather(*[self._create() for _ in range(self.max_inflight)])
+        res = await asyncio.gather(*[self._create() for _ in range(self.max_inflight)], return_exceptions=True)
         self.free = asyncio.Queue()
-        for s in sbxs:
-            self.free.put_nowait(s)
+        for s in res:
+            if not isinstance(s, BaseException):
+                self.free.put_nowait(s)
+        errs = [e for e in res if isinstance(e, BaseException)]
+        if errs:  # 일부만 성공한 경우 잡아둔 샌드박스를 반납하고 실패 (풀 누수 방지)
+            await self._shutdown()
+            raise errs[0]
         return time.perf_counter() - t
 
     def prepare(self) -> float:
