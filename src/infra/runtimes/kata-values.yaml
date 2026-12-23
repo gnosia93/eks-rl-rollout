@@ -1,8 +1,8 @@
 # ---------------------------------------------------------------------------
 # kata-deploy Helm values (chart 4.5.0)
 #   - 베어메탈 노드(sandbox-class=metal)에만 Kata 바이너리/쉼을 설치한다. (/dev/kvm 필요)
-#   - QEMU(범용 VMM)와 Firecracker(초경량 VMM) 두 하이퍼바이저를 활성화해 비교한다.
-#   - RuntimeClass(kata-qemu, kata-fc)는 kata-deploy가 자동 생성한다.
+#   - QEMU(범용 VMM), Firecracker(초경량 VMM), Cloud Hypervisor(경량 + virtio-fs) 세 하이퍼바이저를 비교한다.
+#   - RuntimeClass(kata-qemu, kata-fc, kata-clh)는 kata-deploy가 자동 생성한다.
 # 설치: helm install kata-deploy oci://ghcr.io/kata-containers/kata-deploy-charts/kata-deploy \
 #         --version 4.5.0 -n kube-system -f kata-values.yaml
 # ---------------------------------------------------------------------------
@@ -20,6 +20,12 @@ shims:
     allowedHypervisorAnnotations: []
     containerd:
       snapshotter: "devmapper"   # Firecracker는 블록 디바이스 기반 rootfs 필요
+  clh:
+    enabled: true
+    supportedArches: [amd64]
+    allowedHypervisorAnnotations: []
+    containerd:
+      snapshotter: ""            # Cloud Hypervisor 는 virtio-fs 지원 → 기본 overlayfs 그대로
 defaultShim:
   amd64: qemu
 runtimeClasses:

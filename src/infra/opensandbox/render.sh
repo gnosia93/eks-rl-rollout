@@ -16,6 +16,9 @@ fi
 echo "$PROFILES" | while read -r name rc stype nodeclass; do
   [ -z "$name" ] && continue
   rcline=""; secure=""
+  # *-userns 프로파일: Kubernetes 사용자 네임스페이스 (컨테이너 root → 호스트의 권한 없는 UID 로 매핑)
+  US=""; USP=""
+  case "$name" in *-userns) US=$'\n          hostUsers: false'; USP=$'\n      hostUsers: false';; esac
   # Nitro Sandbox 는 파드 requests 로 VM 크기를 정하고 requests 이상은 못 쓴다 → requests 를 실제 사용량으로 설정
   if [ "$rc" = isolated-sandbox ]; then REQ='{ cpu: "1", memory: 512Mi }'; else REQ='{ cpu: 100m, memory: 256Mi }'; fi
   # Nitro Sandbox 기본 스로틀(샌드박스당): 네트워크 100Mbps / 1,500pps, overlay 디스크 400Mbps(=50MBps) + IOPS 제한.
@@ -47,7 +50,7 @@ extraFiles:
       replicas: 1
       template:
         spec:
-          restartPolicy: Never
+          restartPolicy: Never$US
           nodeSelector: { role: sandbox, sandbox-class: $nodeclass }
           tolerations:
             - { key: sandbox, operator: Equal, value: "true", effect: NoSchedule }
@@ -85,7 +88,7 @@ spec:
     metadata:
       labels: { app: rl-sandbox, profile: $name }$ANNO
     spec:
-      $rcline
+      $rcline$USP
       nodeSelector: { role: sandbox, sandbox-class: $nodeclass }
       tolerations:
         - { key: sandbox, operator: Equal, value: "true", effect: NoSchedule }
