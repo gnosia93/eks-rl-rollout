@@ -51,23 +51,7 @@ GPU 만 노는 것이 아니라 **샌드박스도 GPU 가 생성·업데이트�
 
 ### 2.1 구성 요소
 
-```mermaid
-flowchart LR
-    subgraph GPU["GPU 노드 (g6e) — 트레이너 프로세스"]
-        GEN["① 생성 루프<br/>배치 k, k+1, … 연속 생성"]
-        UPD["④ 학습<br/>보상이 준비된 배치부터 업데이트<br/>(최대 S 스텝 지난 샘플)"]
-    end
-    Q1[["롤아웃 큐<br/>(code, prompt, logprob, policy_version)"]]
-    Q2[["보상 큐<br/>(reward, stats)"]]
-    subgraph CPU["CPU 샌드박스 플릿 (OpenSandbox)"]
-        W1["보상 워커<br/>동시 실행 상한 K"]
-        SB1["sandbox"]; SB2["sandbox"]; SB3["sandbox …"]
-    end
-    GEN -- 논블로킹 enqueue --> Q1 --> W1
-    W1 --> SB1 & SB2 & SB3
-    W1 -- ③ 채점 결과 --> Q2 --> UPD
-    UPD -. 가중치 갱신 .-> GEN
-```
+![](https://github.com/gnosia93/eks-rl-rollout/blob/main/images/asynchronous-rollout.jpg)
 
 | 구성 요소 | 역할 | 핵심 파라미터 |
 | :--- | :--- | :--- |
