@@ -130,6 +130,9 @@ YAML(`RuntimeClass`, `Pool` 등)을 EKS에 배포해 두면 **샌드박스 생�
 
 ### 6.2 4단계 파이프라인 구축 절차
 
+![](https://github.com/gnosia93/eks-rl-rollout/blob/main/images/rl-sandbox-training-loop.jpg)
+
+
 #### 1단계: EKS 기반 샌드박스 런타임 인프라 구축 (인프라 팀)
 - **EKS 및 노드 풀 준비:** EKS 1.36+ 클러스터를 생성하고, Nitro Sandbox 용 노드는 **EKS Auto Mode NodePool** 로 구성합니다(관리형 노드 그룹은 커스텀 AMI + Nitro Enclaves 설정 필요). 이 저장소는 c7i.4xlarge 로 검증했고, 코어 반올림 때문에 밀도 면에서는 Graviton 이 유리합니다.
 - **격리 런타임 설정:** `isolated-sandbox` `RuntimeClass`를 구성해 파드가 Nitro 하이퍼바이저 기반 경량 VM(MicroVM)으로 하드웨어 격리 실행되도록 합니다.
