@@ -1,4 +1,4 @@
-# OpenSandbox 아키텍처 및 EKS · Post-training RL 적용 가이드
+# OpenSandbox 아키텍처 및 EKS RL 적용 가이드
 
 ## 1. OpenSandbox 개요
 **OpenSandbox**는 AI 에이전트가 코드를 실행하고, 파일을 다루며, 브라우저나 데스크톱을 조작할 때 필요한 격리된 실행 환경을 제공하는 오픈소스 플랫폼입니다. 알리바바가 주도해 공개했으며(Apache-2.0 라이선스), 2026년 10월 Linux Foundation 산하 Agentic AI Foundation(AAIF)에 기증되었습니다.
