@@ -3,7 +3,7 @@
 > Benchmarks of RL rollout sandboxes on Amazon EKS with OpenSandbox: runc, user namespaces, gVisor, Kata (QEMU/Firecracker/Cloud Hypervisor), and EC2 Nitro Sandbox. Measures GPU idle bottlenecks and fixes them with session reuse, tmpfs, and async rollouts.
 
 
-- 병목진단: [bottleneck-diagnosis](bottlenecks/gpu-bubble-diagnosis.md) **핵심 결과 요약: [key-findings.md](key-findings.md)** · 측정 결과: [benchmark-results.md](benchmark-results.md) · 재현 실습: [workshop/](workshop/README.md) · 코드: [src/](src/)
+- 병목진단: [bottleneck-diagnosis](bottlenecks/gpu-bubble-diagnosis.md) · **핵심 결과 요약: [key-findings.md](key-findings.md)** · 측정 결과: [benchmark-results.md](benchmark-results.md) · 재현 실습: [workshop/](workshop/README.md) · 코드: [src/](src/)
 
 ![](images/eks-rl-sandbox-4.jpg)
 
