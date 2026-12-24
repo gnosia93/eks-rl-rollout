@@ -76,11 +76,11 @@
 - [3. GPU 유휴(Bubble) 병목 진단 가이드](bottlenecks/gpu-bubble-diagnosis.md)
 - [4. 샌드박스 병목 원인과 해결 방안 (네트워크 · 비네트워크)](bottlenecks/bottleneck-solutions.md)
 - [5. 비동기 롤아웃 아키텍처 (on/off-policy)](bottlenecks/async-rollout-architecture.md)
-- [6. 샌드박스 종류별 성능 측정 결과](benchmark-results.md)
-- [7. SOCI 사용/미사용 이미지 기동 비교와 RL 에서의 의미](soci-benchmark.md)
-- [8. 워크샵: 직접 재현하기](workshop/README.md)
+- [6. SOCI 사용/미사용 이미지 기동 비교와 RL 에서의 의미](soci-benchmark.md)
+- [7. 워크샵: 직접 재현하기](workshop/README.md)
 
 
 ## Appendix
 
 - [1. 샌드박스 런타임별 아키텍처 와 제한사항](sandbox-runtimes.md)
+- [2. 샌드박스 종류별 성능 측정 결과](benchmark-results.md)
