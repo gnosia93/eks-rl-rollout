@@ -33,6 +33,9 @@ OpenSandbox는 Kubernetes 네이티브 실행 백엔드와 Helm 차트, CRD(`Bat
 
 ## 3. 백엔드 및 보안 격리 런타임 비교
 
+![](https://github.com/gnosia93/eks-rl-rollout/blob/main/images/secure-runtime-arch.jpg)
+
+
 ### 3.1 오케스트레이션 백엔드 (`runtime.type`)
 - **Docker (`type = "docker"`):** 단일 호스트 Docker 데몬에서 실행. 설치와 기동이 빠르고 로컬 개발·테스트에 적합하지만 대규모 병렬 확장이 어렵습니다.
 - **Kubernetes (`type = "kubernetes"`):** EKS 등 K8s 클러스터에서 파드로 스케줄링(`BatchSandbox` 또는 K8s SIG `agent-sandbox`). 수백 ~ 수천 개 샌드박스 분산 실행, 웜 풀(Warm Pool), PVC 스토리지, 네트워크 정책 운영에 적합합니다.
