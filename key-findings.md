@@ -207,22 +207,4 @@
 - 헤드리스 엔진 틱은 CPU 세대 영향을 크게 받습니다. c9g 가 8개 항목 중 7개에서 최고였고, 인터프리터 단일 스레드(GDScript)만 c8i 가 근소하게 앞섰습니다.
 - 근거: [benchmark-results.md §7](benchmark-results.md#7-ec2-세대별-헤드리스-게임-엔진-로직-성능)
 
----
 
-## 운영 중 만난 함정 (재현할 때 주의)
-
-| 증상 | 원인 | 조치 |
-| :--- | :--- | :--- |
-| kata-fc 파드 `content digest ... not found` | AL2023 기본 `discard_unpacked_layers=true` 가 원본 레이어를 지움. 새 노드에서는 합류 직후 설정이 다시 써져 true 로 돌아감 | `devmapper.yaml` DaemonSet 이 false 로 고정하고 30초마다 감시. 그사이 받은 이미지는 지우고 다시 받기 |
-| 새 metal 노드에 Kata 가 없음 | kata-deploy 4.x 는 helm 실행 시점의 노드에만 설치 Job 을 보냄 | 노드 추가·교체 후 `helm upgrade kata-deploy` 재실행 |
-| Nitro claim `POD_READY_TIMEOUT` | 풀 크기 > 노드 용량 | 풀 ≤ 노드 용량, 실패 시 claim 한 샌드박스 즉시 kill |
-| gVisor GPU 파드가 Running 에서 멈춤 | runc shim + runsc 조합 | runsc 전용 shim 사용 |
-| 벤치 결과가 세대 차이와 섞임 | VM 과 베어메탈의 CPU 세대가 다름 | 베이스라인 노드는 같은 세대로 (c7i.4xlarge ↔ c7i.metal-24xl) |
-| 문서의 `56~59초` 가 `5659초` 로 보임 | GFM 은 한 줄의 `~` 두 개 사이를 취소선으로 렌더링 | 범위는 `56 ~ 59초` 처럼 띄어 쓰기 |
-
-## 측정 한계
-
-- 샌드박스 노드가 프로파일마다 1대(Nitro 4대)라 수백 ~ 수천 개 동시성(컨트롤 플레인 한계)은 측정 범위 밖입니다.
-- GPU 가 L40S 1장이라 생성·업데이트 시간이 깁니다. B300 같은 대형 GPU 에서는 같은 샌드박스 시간이 **더 큰 GPU 유휴 비율**로 나타납니다.
-- RL 은 5 ~ 6스텝이라 Straggler 에 따른 실행 간 편차가 큽니다(§7).
-- VM 프로파일(runc-vm, gvisor-vm, nitro)은 베어메탈 교체 전 시기에 측정했습니다. 노드는 같은 c7i.4xlarge 입니다.
