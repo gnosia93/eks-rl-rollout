@@ -115,8 +115,7 @@ T_gpu = T1 + T6 (GPU 가 실제로 일하는 시간), T_reward = 배치 하나�
 
 B300 처럼 GPU 가 빨라지면 T_gpu 는 줄지만 T_reward(샌드박스 시간)는 그대로입니다. T_gpu 가 10초 → 1초가 되면:
 
-- 동기식 가동률: runc 재사용(0.7초) 기준 94% → **59%**, gVisor(11초) 기준 48% → **8%**
-- 비동기로 가리려면 T_reward ≤ S × 1초 여야 하므로 **샌드박스 처리량을 GPU 처리량만큼 키워야** 합니다 → §5 의 CPU 증설 문제로 이어집니다.
+![](https://github.com/gnosia93/eks-rl-rollout/blob/main/images/asynchronous-rollout-cpu-capacity.jpg)
 
 ---
 
