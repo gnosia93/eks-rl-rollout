@@ -204,6 +204,9 @@ GPU 가 1장이라 생성(T1)과 업데이트(T6)는 GPU 에서 차례로 실행
 
 트레이너 프로세스 하나의 asyncio 로는 수천 개의 동시 샌드박스나 여러 GPU 노드를 감당하기 어렵습니다. 그 단계에서는 큐를 프로세스 밖으로 빼냅니다.
 
+![]((https://github.com/gnosia93/eks-rl-rollout/blob/main/images/asynchronous-rollout-on-off-policy.jpg)
+
+
 ```mermaid
 flowchart TB
     subgraph EKS["EKS 클러스터 (단일 AZ)"]
