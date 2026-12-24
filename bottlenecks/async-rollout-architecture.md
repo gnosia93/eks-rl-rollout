@@ -204,33 +204,9 @@ GPU 가 1장이라 생성(T1)과 업데이트(T6)는 GPU 에서 차례로 실행
 
 트레이너 프로세스 하나의 asyncio 로는 수천 개의 동시 샌드박스나 여러 GPU 노드를 감당하기 어렵습니다. 그 단계에서는 큐를 프로세스 밖으로 빼냅니다.
 
-![](https://github.com/gnosia93/eks-rl-rollout/blob/main/images/asynchronous-rollout-on-off-policy.jpg)
+![](https://github.com/gnosia93/eks-rl-rollout/blob/main/images/asynchronous-rollout-on-off-policy-2.jpg)
 
 
-```mermaid
-flowchart TB
-    subgraph EKS["EKS 클러스터 (단일 AZ)"]
-        subgraph GN["GPU NodePool"]
-            INF["추론(생성) 파드<br/>vLLM 등"]
-            LRN["학습(Learner) 파드"]
-        end
-        subgraph SYS["System NodePool"]
-            OS["OpenSandbox server / controller"]
-            RQ["큐: Redis Streams / SQS<br/>rollout 스트림 · reward 스트림"]
-        end
-        subgraph CN["Sandbox NodePool (Karpenter / Auto Mode)"]
-            RW["롤아웃 워커 Deployment × N<br/>(KEDA/HPA: 큐 길이 기준)"]
-            P["웜 풀 Pool CR (bufferMin ≥ K)"]
-            S1["sandbox × K"]
-        end
-    end
-    INF -- "롤아웃 + policy_version" --> RQ
-    RQ -- "consumer group pull" --> RW
-    RW -- "claim (1회) 후 재사용" --> OS --> P --> S1
-    RW -- "execd 직접 호출 (Pod IP)" --> S1
-    RW -- 보상 --> RQ --> LRN
-    LRN -. "가중치 브로드캐스트 (NCCL / S3)" .-> INF
-```
 
 | 설계 요소 | 권장 |
 | :--- | :--- |
