@@ -43,24 +43,7 @@ GPU 가동률 = (T1 + T6) / (T1 + T_reward + T6)
 
 ### 1.1 동기식 시퀀스
 
-```mermaid
-sequenceDiagram
-    participant G as GPU (정책 모델)
-    participant S as CPU 샌드박스 ×64
-    loop 매 스텝
-        G->>G: T1 생성 (배치 k)
-        G->>S: 64개 롤아웃 실행 요청
-        Note over G: GPU 유휴 (Bubble)
-        S-->>G: 보상 64개
-        G->>G: T6 업데이트 (배치 k)
-    end
-```
-
-```
-GPU  : [T1 생성 k ][ ··········· 대기 ··········· ][T6 k][T1 생성 k+1][ ······ 대기 ······ ][T6 k+1]
-CPU  :             [ 샌드박스 할당·실행·채점 k   ]                    [ 샌드박스 k+1        ]
-                                                    ↑ 이 동안(T6, T1) 샌드박스는 놀고 있음
-```
+![](https://github.com/gnosia93/eks-rl-rollout/blob/main/images/synchronized-rollout.jpg)
 
 GPU 만 노는 것이 아니라 **샌드박스도 GPU 가 생성·업데이트하는 동안 놉니다.** 두 자원이 서로를 번갈아 기다리는 구조라, 어느 한쪽을 빠르게 해도 다른 쪽의 유휴는 그대로 남습니다.
 
