@@ -1,4 +1,4 @@
-# Post-Training RL GPU 유휴(Bubble) 병목 진단 가이드
+# GPU 유휴(Bubble) 병목 진단
 
 B300 등 고성능 GPU 학습 클러스터가 CPU 샌드박스 롤아웃을 기다리며 유휴 상태(GPU Bubble)에 빠질 때, **병목 구간을 계측·진단하고 웜 풀(Warm Pool) 증설 vs 백엔드(AWS Nitro Sandboxes / Firecracker) 교체 vs 소프트웨어 아키텍처 튜닝** 중 최적의 해법을 결정하기 위한 가이드입니다. 구간별 상세 해결 방안은 [병목 원인과 해결 방안](bottleneck-solutions.md), 실측 수치는 [benchmark-results.md](../benchmark-results.md)를 참고하세요.
 
