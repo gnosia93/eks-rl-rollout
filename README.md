@@ -74,7 +74,7 @@
 - [1. **핵심 결과 — 설계 판단에 바로 쓰는 결론**](key-findings.md)
 - [2. OpenSandbox 아키텍처 및 EKS RL 적용 가이드](opensandbox-eks-rl-guide.md)
 - [3. GPU 유휴(Bubble) 병목 진단 가이드](bottlenecks/gpu-bubble-diagnosis.md)
-- [4. 샌드박스 병목 원인과 해결 방안](bottlenecks/bottleneck-solutions.md)
+- [4. RL 샌드박스 환경의 병목 원인과 해결 방안](bottlenecks/bottleneck-solutions.md)
 - [5. 비동기 롤아웃 아키텍처 (on/off-policy)](bottlenecks/async-rollout-architecture.md)
 - [6. SOCI 사용/미사용 이미지 기동 비교와 RL 에서의 의미](soci-benchmark.md)
 - [7. 워크샵: 직접 재현하기](workshop/README.md)
