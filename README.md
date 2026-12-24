@@ -84,4 +84,4 @@
 
 - [1. 샌드박스 런타임별 아키텍처 와 제한사항](sandbox-runtimes.md)
 - [2. 샌드박스 종류별 성능 측정 결과](benchmark-results.md)
-- [3. EKS/EC2에서 ECR 이미지 Pull 시간 줄이기](bottlenecks/container-image-optim.md)
+- [3. EKS/EC2에서 ECR 이미지 Pull 시간 줄이기](bottlenecks/reduce-image-pulltime.md)
