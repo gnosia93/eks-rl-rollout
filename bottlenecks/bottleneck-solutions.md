@@ -1,4 +1,4 @@
-# Post-Training RL 샌드박스 환경의 병목 원인과 해결 방안
+# RL 샌드박스 환경의 병목 원인과 해결 방안
 
 Post-training 강화학습(RL) 환경에서 수백 ~ 수천 개의 마이크로 VM 샌드박스를 동시에 실행할 때 GPU Bubble 의 원인과 해결 방안을 정리한 가이드입니다. 어느 구간이 병목인지 먼저 계측하려면 [GPU 유휴 병목 진단 가이드](gpu-bubble-diagnosis.md)를, 이 저장소의 실측 수치는 [benchmark-results.md](../benchmark-results.md)를 참고하세요.
 
