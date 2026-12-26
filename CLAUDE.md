@@ -10,6 +10,7 @@ Mostly a **Korean-language documentation + benchmark repo**: it measures RL roll
 - Write docs in Korean, matching the existing style.
 - Numbers in docs come from the raw data in `src/results/*.jsonl`. Don't invent or round measurements; regenerate tables with `src/analysis/report.py`.
 - Do not add Claude `Co-Authored-By`/attribution lines to commits or PRs in this repo.
+- Edit docs only through file edits in this repo. Never call the Artifact tool or any other publish/share tool unless the user explicitly asks for a published page. A mistaken call once sent an empty `/dev/null` publish while fixing a doc sentence.
 
 ## Pipeline (`src/`, numbered scripts = workshop steps)
 
