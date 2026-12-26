@@ -26,44 +26,6 @@ OpenSandbox 는 다음 다섯 덩어리로 이루어집니다.
 
 ![](https://github.com/gnosia93/eks-rl-rollout/blob/main/images/opensandbox-arch.jpg)
 
-```mermaid
-flowchart LR
-    subgraph Client["클라이언트"]
-        SDK["SDK<br/>(Python / JS·TS / Java·Kotlin / Go / C#)"]
-        CLI["osb CLI"]
-        MCP["opensandbox-mcp"]
-        CON["Developer Console"]
-    end
-
-    subgraph CP["제어 평면"]
-        SRV["Lifecycle Server<br/>(FastAPI)"]
-        DB[("SQLite / PostgreSQL<br/>스냅샷·템플릿 메타데이터만")]
-    end
-
-    subgraph RT["런타임 백엔드"]
-        DOCKER["Docker<br/>(Engine API)"]
-        K8S["Kubernetes<br/>(BatchSandbox / Pool / SandboxSnapshot<br/>또는 agent-sandbox)"]
-        FSB["Fast Sandbox<br/>(Firecracker microVM on Fastlet)"]
-    end
-
-    subgraph SB["샌드박스"]
-        WL["사용자 워크로드"]
-        EXECD["execd :44772"]
-        EG["Egress :18080<br/>(+ Credential Vault)"]
-    end
-
-    ING["Ingress Gateway"]
-    NET(("외부 네트워크"))
-
-    Client -- "① 생명주기 API<br/>create / renew / pause / delete" --> SRV
-    SRV --- DB
-    SRV -- "프로비저닝 위임" --> DOCKER & K8S & FSB
-    DOCKER & K8S & FSB --> SB
-    Client -- "② 실행 트래픽<br/>명령·파일·SSE·WebSocket" --> ING --> EXECD
-    EXECD --- WL
-    WL -- "③ 아웃바운드" --> EG --> NET
-```
-
 > [!TIP]
 > #### Fast Sandbox 요약
 > - **정체**: 별도 제품이 아니라 OpenSandbox 런타임 백엔드 중 하나입니다. Kubernetes 위에서 돌고, EKS 에도 올릴 수 있습니다.
