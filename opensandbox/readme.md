@@ -64,6 +64,26 @@ flowchart LR
     WL -- "③ 아웃바운드" --> EG --> NET
 ```
 
+> [!TIP]
+> #### Fast Sandbox 요약
+> - **정체**: 별도 제품이 아니라 OpenSandbox 런타임 백엔드 중 하나입니다. Kubernetes 위에서 돌고, EKS 에도 올릴 수 있습니다.
+>   - 본체는 외부 fast-sandbox 프로젝트의 특정 커밋을 고정해 가져옵니다.
+>   - 1.3.1 Helm 차트에 `fast-sandbox` 하위 차트로 들어 있고, 기본값은 꺼짐입니다.
+>   - 이 저장소는 설치하지 않았습니다.
+> - **구조**: 미리 띄워 둔 **Fastlet 파드 하나 안에 Firecracker microVM 을 여러 개**(문서상 최대 800개) 배치합니다.
+>   - 샌드박스마다 K8s 파드를 스케줄링하지 않아서 apiserver 부하가 없습니다.
+>   - Kata-FC 는 VM 하나마다 파드 하나라는 점이 다릅니다.
+>   - CRD 는 `sandbox.fast.io`, 배치는 FastPath gRPC 가 맡습니다.
+> - **성능 (OpenSandbox 벤치마크 기준)**: `release-1.3.0-rc.4`, 알리바바 클라우드 ACK 베어메탈 2대, 템플릿·Fastlet 사전 준비 조건입니다.
+>   - 생성 API 응답(`t_api_ack`) P50 65.3 ms, `execd` 첫 응답(`t_first_ping`) P50 76.0 ms
+>   - 동시 생성 32개 이상에서는 HTTP 429 실패가 많았습니다.
+>   - 이 저장소의 T2(claim, 0.26 ~ 0.42초)와 비교할 대상은 `t_first_ping` 입니다.
+> - **EKS 요구사항**:
+>   - KVM 노드(`c7i.metal-24xl` 같은 베어메탈 또는 중첩 가상화), `/dev/kvm`·`/dev/net/tun`
+>   - 커널 5.10 이상, cgroup v2, XFS `reflink=1` 상태 디렉토리
+>   - 컴패니언 이미지 직접 빌드(`build-fast-sandbox.sh`)와 레지스트리 Secret
+> - **검토 시점**: 롤아웃마다 새 VM 수준 격리가 필요한데, 파드 생성 지연과 apiserver 부하가 병목일 때 검토합니다.
+
 | 트래픽 | 경로 | 하는 일 |
 | :--- | :--- | :--- |
 | ① 생명주기 관리 | 클라이언트 → Lifecycle Server → 런타임 | 생성, 조회, 연장, 일시정지·재개, 스냅샷, 삭제 |
