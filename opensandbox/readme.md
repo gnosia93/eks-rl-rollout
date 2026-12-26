@@ -242,6 +242,16 @@ sequenceDiagram
 
 ## 5. 이 저장소(RL 롤아웃) 관점에서 볼 점
 
+- **이 저장소는 Ingress Gateway 를 쓰지 않고 파드 IP 로 `execd` 에 직접 붙습니다.** 트래픽 경로는 둘로 나뉩니다.
+  - 생성·삭제·엔드포인트 조회는 K8s Service `opensandbox-<profile>.opensandbox-system.svc:80`, 즉 Lifecycle Server 로 갑니다.
+  - 명령 실행·파일 전송은 샌드박스 **파드 IP:44772** 로 갑니다.
+
+  이렇게 되는 이유는 세 가지입니다.
+  - `03-install-opensandbox.sh` 가 Ingress Gateway 를 설치하지 않고, 서버 설정(`render.sh`)에도 `[ingress]` 가 없습니다.
+  - 그래서 1.3.1 서버의 `batchsandbox_provider.get_endpoint_info()` 는 Ingress 주소 대신 파드 IP 를 돌려줍니다.
+  - SDK 의 `use_server_proxy` 기본값이 `False` 이고, 이 저장소 코드도 켜지 않습니다. 따라서 서버 프록시도 거치지 않습니다.
+
+  결과적으로 GPU 노드의 드라이버 파드가 VPC CNI 네트워크로 샌드박스 파드에 바로 붙습니다. [bottleneck-solutions.md](../bottlenecks/bottleneck-solutions.md) 의 "Direct Pod IP" 구성과 같습니다. 단, 클러스터 밖에서 붙어야 한다면 Ingress Gateway(또는 Internal NLB)가 필요합니다.
 - **실행 트래픽은 kube-apiserver 를 거치지 않습니다.** 일반적인 샌드박스 플랫폼처럼 실행 트래픽은 샌드박스 안 `execd` 로 바로 갑니다. `kubectl exec` 처럼 kube-apiserver 를 거치지 않으므로, 동시 실행이 늘어도 제어 평면은 부담을 받지 않습니다. 실제 병목은 롤아웃마다 claim/kill 을 반복해 웜 풀이 고갈되는 것(T2 p99 18 ~ 26초)과 샌드박스 안 디스크 I/O 에서 생겼습니다. 자세한 내용은 [key-findings.md](../key-findings.md) 에 있습니다.
 - **웜 풀은 `Pool` CR 입니다.** 이 저장소의 측정도 프로파일마다 서버 하나에 `Pool` CR 하나를 썼습니다. tmpfs `/tmp` 같은 파드 스펙 변경은 `Pool` 템플릿에 넣어야 합니다(2.5 의 웜 풀 제약 참고).
 - **`recycleStrategy` 가 재사용 비용을 정합니다.** 기본값 `Delete` 는 반납할 때마다 파드를 새로 만듭니다. 롤아웃 사이 격리가 덜 엄격해도 된다면 `Restart`·`Noop` 이나 SDK 쪽 세션 재사용이 훨씬 쌉니다.
