@@ -120,7 +120,7 @@ SDK 는 OpenAPI 스펙으로 생성한 클라이언트 위에 손으로 짠 헬�
 | :--- | :--- | :--- |
 | **Docker** | `runtime.type = "docker"` | Docker Engine API 를 직접 호출합니다. 서버 시작 시 `execd` 를 준비해 두고, 샌드박스 포트는 호스트에 매핑된 `execd` 리버스 프록시 포트 하나로 묶어 내보냅니다. `networkPolicy` 가 있으면 네트워크 네임스페이스를 공유하는 egress 컨테이너를 붙입니다. 스냅샷은 로컬 OCI 이미지 commit 으로 만듭니다. |
 | **Kubernetes** | `image` / `snapshotId` 로 생성 | 파드 생명주기를 워크로드 제공자에게 맡깁니다. 기본값은 `batchsandbox`(OpenSandbox 자체 컨트롤러, `Pool` 웜 풀, 레지스트리 기반 스냅샷)이고, `agent-sandbox` 를 쓸 수도 있습니다. Egress 는 `NET_ADMIN` 권한 사이드카로 붙고, 인바운드는 Ingress Gateway 를 거칩니다. |
-| **Fast Sandbox** | `templateId` 로 생성, ID 가 `fsb-` 로 시작 | `CompositeSandboxService` 가 요청을 `FastSandboxService` 로 보냅니다. `FastSandboxService` 는 FastPath gRPC 로 미리 띄워 둔 **Fastlet** 파드 안에 Firecracker microVM 을 배치합니다. 샌드박스마다 K8s 파드를 스케줄링하지 않으며, 문서 기준 생성 P50 은 약 65 ms, Fastlet 하나당 microVM 은 최대 800개입니다. 디스크는 OverlayBD 를 씁니다. |
+| **Fast Sandbox** | `templateId` 로 생성, ID 가 `fsb-` 로 시작 | `CompositeSandboxService` 가 요청을 `FastSandboxService` 로 보냅니다. `FastSandboxService` 는 FastPath gRPC 로 미리 띄워 둔 **Fastlet** 파드 안에 Firecracker microVM 을 배치합니다. 샌드박스마다 K8s 파드를 스케줄링하지 않으며, OpenSandbox 벤치마크(`release-1.3.0-rc.4`, 알리바바 클라우드 ACK 베어메탈 2대, 템플릿·Fastlet 사전 준비) 기준으로 생성 API 응답(`t_api_ack`) P50 65.3 ms, `execd` 첫 응답까지(`t_first_ping`) P50 76.0 ms 이고, Fastlet 하나당 microVM 은 최대 800개입니다. 동시 생성 32개 이상에서는 HTTP 429 실패가 많았습니다. 이 저장소의 T2(claim)는 `execd` 준비까지 기다리므로 비교 대상은 `t_first_ping` 입니다. 디스크는 OverlayBD 를 씁니다. |
 
 격리 수준은 컨테이너 런타임으로 고릅니다. 일반 컨테이너(`runc`) 외에 gVisor, Kata, Firecracker, 기밀 컴퓨팅용 PeerPods 를 쓸 수 있습니다. 런타임별 비교는 [sandbox-runtimes.md](../sandbox-runtimes.md) 에 있습니다.
 
