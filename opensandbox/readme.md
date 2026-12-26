@@ -24,6 +24,8 @@ OpenSandbox 는 다음 다섯 덩어리로 이루어집니다.
 
 핵심 설계는 **트래픽을 세 갈래로 나누는 것**입니다. 생성·삭제 같은 관리 트래픽은 서버를 거칩니다. 명령 실행과 파일 전송 같은 실행 트래픽은 **서버를 거치지 않고** 샌드박스로 바로 갑니다. 그래서 실행 부하가 아무리 커져도 제어 평면이 병목이 되지 않습니다.
 
+![](https://github.com/gnosia93/eks-rl-rollout/blob/main/images/opensandbox-arch.jpg)
+
 ```mermaid
 flowchart LR
     subgraph Client["클라이언트"]
