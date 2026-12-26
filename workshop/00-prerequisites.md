@@ -30,7 +30,7 @@ src/
 │   ├── cluster.yaml                 # eksctl 클러스터 정의 (관리형 노드 그룹 4개 + Auto Mode)
 │   ├── profiles.env                 # 샌드박스 런타임 프로파일 정의 (9개)
 │   ├── runtimes/                    # gVisor·gVisor-GPU 설치 DS, devmapper DS, kata-deploy values, Nitro NodePool
-│   └── opensandbox/render.sh        # 프로파일별 server values + Pool CR 생성
+│   └── opensandbox/render.sh        # 프로파일별 server values + Pool CR(Custom Resource, 쿠버네티스 사용자 정의 리소스) 생성
 ├── k8s/                             # 드라이버 파드, RBAC
 ├── bench/sandbox_bench.py           # 런타임 마이크로 벤치마크 (T2~T5)
 ├── rl/grpo_sandbox.py               # GRPO 학습 루프 + T1~T6 계측

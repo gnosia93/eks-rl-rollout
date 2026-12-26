@@ -13,7 +13,7 @@
 | 샌드박스 노드 (베어메탈) | **c7i.metal-24xl** (Intel Xeon Platinum 8488C Sapphire Rapids, 96 vCPU / 192GiB) 1대 · AL2023 커널 6.18.65 · containerd 2.3.7 |
 | 샌드박스 노드 (Nitro) | c7i.4xlarge × 4 (Auto Mode NodePool, cpu 한도 64) · Bottlerocket (EKS Auto, Standard) 2026.12.18 · containerd 2.3.8 |
 | 루트 디스크 | gp3 3000 IOPS / 125MB/s (VM 100GB, metal 200GB, Nitro 임시 스토리지 80Gi) |
-| OpenSandbox | 1.3.1 (프로파일마다 server 1개, 웜 풀 = Pool CR) |
+| OpenSandbox | 1.3.1 (프로파일마다 server 1개, 웜 풀 = Pool CR(Custom Resource, 쿠버네티스 사용자 정의 리소스)) |
 | 런타임 | runc, gVisor `runsc` release-20261223.0, Kata 4.5.0 (QEMU / Firecracker + devmapper / Cloud Hypervisor, 게스트 커널 6.18.62), EC2 Nitro Sandbox(`isolated-sandbox`) |
 | 샌드박스 이미지·크기 | `python:3.12-slim`, requests 100m/256Mi (Nitro 1 vCPU/512Mi → 실제 VM 2 vCPU), limits 1 vCPU/1Gi |
 | RL 모델·데이터 | Qwen2.5-Coder-0.5B-Instruct, MBPP(sanitized), 스텝당 문제 8 × 응답 8 = 롤아웃 64개, 실행 타임아웃 10초 |

@@ -362,7 +362,7 @@ metadata:
 
 | 이름 | 역할 |
 | :--- | :--- |
-| OpenSandbox (이 저장소) | 샌드박스 생명주기 API + 웜 풀(Pool CR) + execd. 아래 런타임은 RuntimeClass 로 선택 |
+| OpenSandbox (이 저장소) | 샌드박스 생명주기 API + 웜 풀(Pool CR: Custom Resource, 쿠버네티스 사용자 정의 리소스) + execd. 아래 런타임은 RuntimeClass 로 선택 |
 | Kubernetes SIG Apps `agent-sandbox` | 에이전트 샌드박스용 표준 CRD(Sandbox, 웜 풀). OpenSandbox 도 백엔드로 지원 |
 
 이들은 "어떤 격리 기술로 실행하느냐"가 아니라 "샌드박스를 어떻게 만들고 할당하느냐"를 담당합니다. 런타임 선택(§1 ~ §5, §8.1)과 독립적으로 고를 수 있습니다.

@@ -13,7 +13,7 @@ cd src
 프로파일마다:
 
 1. **콜드**: 풀 없이 이미지로 새로 생성 — 동시 1개, 16개 (`CONC_COLD`)
-2. **웜**: 웜 풀(Pool CR, 72개) 을 만들고 claim — 동시 1, 16, 64개 (`CONC_WARM`, nitro 는 1, 16, 48)
+2. **웜**: 웜 풀(Pool CR: Custom Resource, 쿠버네티스 사용자 정의 리소스, 72개) 을 만들고 claim — 동시 1, 16, 64개 (`CONC_WARM`, nitro 는 1, 16, 48)
 3. 각 샌드박스에서 순서대로 실행: 빈 명령(RTT) → CPU 연산 → syscall 집약 → 디스크 쓰기 128MB(fsync) → RL 보상 검증(MBPP 정답 + 테스트) → kill
 4. 웜 풀 삭제 (다음 프로파일과 노드 자원 겹침 방지)
 
