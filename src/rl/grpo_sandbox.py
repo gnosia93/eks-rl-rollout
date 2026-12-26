@@ -18,6 +18,12 @@ completion 1개당 샌드박스 1개에서 `코드 + assert 테스트`를 실행
   cold  : 롤아웃마다 이미지로 새 샌드박스 생성 (풀 없음)
   warm  : 롤아웃마다 웜 풀(poolRef)에서 claim 후 kill
   reuse : 샌드박스 K 개를 미리 할당해 두고 롤아웃이 돌려가며 사용 (세션 재사용 패턴)
+          장애 복구는 파드 IP 가 아니라 샌드박스 ID 기준 (파드 재생성·컨테이너 재시작으로 IP/토큰이 바뀌어도 동작):
+            실행 실패 1회차 → Sandbox.connect(id) 로 엔드포인트를 다시 조회해 재접속 후 재시도
+            실행 실패 2회차 → 그 샌드박스를 kill 하고 웜 풀에서 새로 claim 해 교체 (K 유지), 교체본으로 재시도
+          세 번 다 실패한 롤아웃은 보상 0 이 아니라 '결과 없음'(None)으로 기록하고 advantage 계산에서 뺀다
+          (인프라 장애가 '코드가 틀렸다'는 학습 신호로 섞이지 않게). 헬스체크는 실패할 때만 하므로
+          정상 경로의 T2~T5 계측은 바뀌지 않는다. 샌드박스 TTL(60분)은 백그라운드에서 20분마다 연장한다.
 
 동시 실행 상한 (--max-inflight K)
   동시에 실행 중인 샌드박스 수의 상한 = "샌드박스에 배정한 CPU 용량"의 대리 변수.
@@ -112,6 +118,8 @@ class SandboxRunner:
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
         self.sem: asyncio.Semaphore | None = None
         self.free: asyncio.Queue | None = None
+        self.active: dict[str, Sandbox] = {}  # reuse 모드: 샌드박스 ID → 현재 연결 (TTL 연장·종료용)
+        self.renew_task: asyncio.Task | None = None
         self.busy_sec = 0.0  # 샌드박스 점유 시간 합계 (동시성 실측용)
 
     def call(self, coro):
@@ -141,18 +149,62 @@ class SandboxRunner:
         for s in res:
             if not isinstance(s, BaseException):
                 self.free.put_nowait(s)
+                self.active[s.id] = s
         if self.jail == "bwrap" and not any(isinstance(x, BaseException) for x in res):
-            async def setup(sb):
-                ex = await sb.commands.run(JAIL_SETUP)
-                if "bwrap" not in "".join(m.text for m in ex.logs.stdout):
-                    raise RuntimeError("bubblewrap 설치 실패 (샌드박스 egress 확인)")
-            res = list(res) + list(await asyncio.gather(*[setup(sb) for sb in res], return_exceptions=True))
+            res = list(res) + list(await asyncio.gather(*[self._setup_jail(sb) for sb in res], return_exceptions=True))
             res = [x for x in res if x is not None]
         errs = [e for e in res if isinstance(e, BaseException)]
         if errs:  # 일부만 성공한 경우 잡아둔 샌드박스를 반납하고 실패 (풀 누수 방지)
             await self._shutdown()
             raise errs[0]
+        self.renew_task = asyncio.ensure_future(self._renew_loop())
         return time.perf_counter() - t
+
+    async def _setup_jail(self, sb: Sandbox) -> None:
+        ex = await sb.commands.run(JAIL_SETUP)
+        if "bwrap" not in "".join(m.text for m in ex.logs.stdout):
+            raise RuntimeError("bubblewrap 설치 실패 (샌드박스 egress 확인)")
+
+    async def _renew_loop(self) -> None:
+        """reuse 모드: 샌드박스 TTL(60분) 연장. renew 는 생명주기 API(서버)라 파드 IP 와 무관하다."""
+        while True:
+            await asyncio.sleep(20 * 60)
+            for sb in list(self.active.values()):
+                try:
+                    await sb.renew(timedelta(minutes=60))
+                except Exception:  # noqa: BLE001  (죽은 샌드박스는 다음 실행 실패 때 교체된다)
+                    pass
+
+    async def _recover(self, old: Sandbox, hard: bool) -> Sandbox:
+        """reuse 모드 장애 복구 (샌드박스 ID 기준).
+        hard=False: 같은 ID 로 재접속. 서버에 엔드포인트를 다시 물어보므로 파드 IP·execd 토큰이 바뀌었어도 새 주소로 붙는다.
+        hard=True 또는 재접속 실패: 기존 샌드박스를 kill 하고 웜 풀에서 새로 claim 해 교체한다."""
+        if not hard:
+            try:
+                sb = await Sandbox.connect(old.id, connection_config=self.cfg, connect_timeout=timedelta(seconds=10))
+                if self.jail == "bwrap":
+                    await self._setup_jail(sb)  # 컨테이너가 재시작됐으면 /w 와 bwrap 설치가 사라졌을 수 있다
+                await self._close_quietly(old, kill=False)
+                self.active[sb.id] = sb
+                return sb
+            except Exception:  # noqa: BLE001
+                pass
+        self.active.pop(old.id, None)
+        await self._close_quietly(old, kill=True)
+        sb = await self._create()
+        self.active[sb.id] = sb
+        if self.jail == "bwrap":
+            await self._setup_jail(sb)
+        return sb
+
+    @staticmethod
+    async def _close_quietly(sb: Sandbox, kill: bool) -> None:
+        try:
+            if kill:
+                await sb.kill()
+            await sb.close()
+        except Exception:  # noqa: BLE001
+            pass
 
     def prepare(self) -> float:
         return self.call(self._prepare()).result()
@@ -169,12 +221,57 @@ class SandboxRunner:
         ok = ex.error is None and ex.exit_code in (0, None) and "PASS" in out
         return (1.0 if ok else 0.0), (float(m.group(1)) if m else None)
 
+    async def _one_reuse(self, script: str) -> dict:
+        """reuse 모드 롤아웃: 실행 실패 시 재접속 → 교체 순으로 복구하고, 교체본을 큐에 돌려 K 를 유지한다."""
+        r: dict = {"reward": None}
+        async with self.sem:
+            t0 = time.perf_counter()
+            try:
+                # 모든 샌드박스가 교체 실패로 사라졌을 때 영원히 기다리지 않도록 상한을 둔다
+                sbx = await asyncio.wait_for(self.free.get(), timeout=300)
+            except asyncio.TimeoutError:
+                r.update(t_claim=time.perf_counter() - t0, error="create:no healthy sandbox in reuse queue")
+                return r
+            r["t_claim"] = time.perf_counter() - t0
+            t = time.perf_counter()
+            for attempt in range(3):  # 원래 샌드박스 → 같은 ID 재접속 → 새 샌드박스
+                try:
+                    # 사라진 파드 IP 로 보낸 요청은 연결 거부 없이 TCP 재시도(~2분)까지 매달린다 (EKS 실측 165초).
+                    # 사용자 코드는 샌드박스 안에서 exec_timeout 으로 끊기므로, 그 + 15초 안에 응답이 없으면 장애로 본다.
+                    r["reward"], r["cpu_sec"] = await asyncio.wait_for(self._exec(sbx, script),
+                                                                       timeout=self.exec_timeout + 15)
+                    break
+                except Exception as e:  # noqa: BLE001  (사용자 코드 실패는 예외가 아니라 exit code 로 온다 → 여기는 인프라 오류)
+                    r["error"] = f"exec:{type(e).__name__}:{e}"[:200]
+                    try:
+                        sbx = await self._recover(sbx, hard=attempt > 0)
+                        r["recovered"] = r.get("recovered", 0) + 1
+                    except Exception as e2:  # noqa: BLE001  교체본도 못 만들면 이 슬롯은 잃는다
+                        r["error"] = f"recover:{type(e2).__name__}:{e2}"[:200]
+                        sbx = None
+                        break
+            if r["reward"] is not None:
+                r.pop("error", None)  # 복구 후 재시도에 성공했으면 오류가 아니다 (recovered 로만 남김)
+            r["t_exec"] = time.perf_counter() - t
+            t = time.perf_counter()
+            if sbx is not None:
+                try:
+                    await sbx.commands.run(f"rm -rf {self.wdir}/sol.py {self.wdir}/run.py {self.wdir}/__pycache__")
+                except Exception:  # noqa: BLE001  (정리 실패는 다음 롤아웃의 실행 실패 → 복구 경로로 처리된다)
+                    pass
+                self.free.put_nowait(sbx)
+            r["t_cleanup"] = time.perf_counter() - t
+            self.busy_sec += time.perf_counter() - t0
+        return r
+
     async def _one(self, script: str) -> dict:
+        if self.mode == "reuse":
+            return await self._one_reuse(script)
         r: dict = {"reward": 0.0}
         async with self.sem:
             t0 = time.perf_counter()
             try:
-                sbx = await self.free.get() if self.mode == "reuse" else await self._create()
+                sbx = await self._create()
             except Exception as e:  # noqa: BLE001
                 r.update(t_claim=time.perf_counter() - t0, error=f"create:{type(e).__name__}:{e}"[:200])
                 return r
@@ -186,18 +283,11 @@ class SandboxRunner:
                 r["error"] = f"exec:{type(e).__name__}:{e}"[:200]
             r["t_exec"] = time.perf_counter() - t
             t = time.perf_counter()
-            if self.mode == "reuse":
-                try:
-                    await sbx.commands.run(f"rm -rf {self.wdir}/sol.py {self.wdir}/run.py {self.wdir}/__pycache__")
-                except Exception:  # noqa: BLE001
-                    pass
-                self.free.put_nowait(sbx)
-            else:
-                try:
-                    await sbx.kill()
-                except Exception:  # noqa: BLE001
-                    pass
-                await sbx.close()
+            try:
+                await sbx.kill()
+            except Exception:  # noqa: BLE001
+                pass
+            await sbx.close()
             r["t_cleanup"] = time.perf_counter() - t
             self.busy_sec += time.perf_counter() - t0
         return r
@@ -212,14 +302,16 @@ class SandboxRunner:
         return self.call(self._batch(scripts))
 
     async def _shutdown(self):
+        if self.renew_task:
+            self.renew_task.cancel()
+        # 큐에 있는 것뿐 아니라 복구 과정에서 교체된 샌드박스까지 ID 기준으로 모두 반납 (풀 누수 방지)
+        sbs = dict(self.active)
         if self.free:
             while not self.free.empty():
                 s = self.free.get_nowait()
-                try:
-                    await s.kill()
-                    await s.close()
-                except Exception:  # noqa: BLE001
-                    pass
+                sbs.setdefault(s.id, s)
+        self.active.clear()
+        await asyncio.gather(*[self._close_quietly(s, kill=True) for s in sbs.values()])
 
     def shutdown(self):
         self.call(self._shutdown()).result()
@@ -283,8 +375,14 @@ def main() -> None:
         """T6: GRPO 업데이트 (그룹 내 정규화 advantage, 시퀀스 평균 logprob)."""
         torch.cuda.synchronize(); t = time.perf_counter()
         model.train(); model.config.use_cache = False
+        # 보상이 NaN(인프라 장애로 결과 없음)인 롤아웃은 그룹 평균/표준편차 계산에서 빼고 advantage 0 으로 둔다.
+        # NaN 이 없으면 기존 식 (g - mean) / (std + 1e-4) (std 는 불편 추정)과 같은 값이다.
         g = rewards.view(a.prompts_per_step, a.group_size)
-        adv = ((g - g.mean(1, keepdim=True)) / (g.std(1, keepdim=True) + 1e-4)).view(-1).to(dev)
+        valid = ~torch.isnan(g)
+        cnt = valid.sum(1, keepdim=True)
+        mean = torch.where(valid, g, 0.0).sum(1, keepdim=True) / cnt.clamp(min=1)
+        var = torch.where(valid, (g - mean) ** 2, 0.0).sum(1, keepdim=True) / (cnt - 1).clamp(min=1)
+        adv = torch.where(valid, (g - mean) / (var.sqrt() + 1e-4), 0.0).view(-1).to(dev)
         gen, plen, comp_ids = b["gen"], b["plen"], b["comp_ids"]
         attn = (gen != tok.pad_token_id).long()
         attn[:, :plen] = b["enc_mask"]
@@ -307,7 +405,7 @@ def main() -> None:
         t = time.perf_counter()
         res, t_reward = fut.result()
         gpu_wait = time.perf_counter() - t
-        rewards = torch.tensor([r["reward"] for r in res], dtype=torch.float32)
+        rewards = torch.tensor([float("nan") if r["reward"] is None else r["reward"] for r in res], dtype=torch.float32)
         t6 = update(b, rewards)
         n = len(res)
         row = {
@@ -320,8 +418,10 @@ def main() -> None:
             "cpu_sec_mean": (sum(r.get("cpu_sec") or 0 for r in res) / n) if n else None,
             "sandbox_sec_mean": (sum((r.get("t_claim") or 0) + (r.get("t_exec") or 0) + (r.get("t_cleanup") or 0)
                                      for r in res) / n) if n else None,
-            "reward_mean": float(rewards.mean()), "gen_tokens": b["gen_tokens"],
+            "reward_mean": float(torch.nanmean(rewards)), "gen_tokens": b["gen_tokens"],
             "errors": sum("error" in r for r in res), "error_samples": [r["error"] for r in res if "error" in r][:2],
+            # reuse 모드 장애 복구: recovered = 재접속/교체가 일어난 롤아웃 수, no_reward = 복구 후에도 실패해 학습에서 뺀 수
+            "recovered": sum(1 for r in res if r.get("recovered")), "no_reward": sum(r["reward"] is None for r in res),
         }
         fout.write(json.dumps(row) + "\n"); fout.flush()
         print(f"[{a.profile}/{a.sandbox_mode}/{pipeline}/K={a.max_inflight}] step={b['step']} T1={b['t1']:.1f}s "
